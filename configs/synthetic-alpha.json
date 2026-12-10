@@ -1,0 +1,55 @@
+{
+  "purpose": "synthetic",
+  "department": "synthetic-alpha",
+  "version": "1.0.0",
+  "findings": {
+    "alpha": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "not_mentioned",
+      "mention_pattern": "\\balpha\\b"
+    }
+  },
+  "rules": [
+    {
+      "id": "present",
+      "finding": "alpha",
+      "sections": [
+        "findings",
+        "impression"
+      ],
+      "label": "POSITIVE",
+      "pattern": "\\balpha is present\\b",
+      "exceptions": [
+        "\\b(?:no|possible)\\b"
+      ]
+    },
+    {
+      "id": "absent",
+      "finding": "alpha",
+      "sections": [
+        "findings",
+        "impression"
+      ],
+      "label": "NEGATIVE",
+      "pattern": "\\bno alpha\\b",
+      "exceptions": [
+        "\\b(?:interval change|history)\\b"
+      ]
+    },
+    {
+      "id": "possible",
+      "finding": "alpha",
+      "sections": [
+        "findings",
+        "impression"
+      ],
+      "label": "UNCERTAIN",
+      "pattern": "\\bpossible alpha\\b"
+    }
+  ]
+}

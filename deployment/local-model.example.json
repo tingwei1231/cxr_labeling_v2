@@ -1,0 +1,14 @@
+{
+  "adapter": "local",
+  "engine": "vllm",
+  "endpoint": "http://127.0.0.1:8000/v1/chat/completions",
+  "model": "verified-served-model-name",
+  "model_revision": "verified-revision",
+  "tokenizer_revision": "verified-revision",
+  "quantization": "verified-format",
+  "max_report_chars": 12000,
+  "generation": {
+    "temperature": 0,
+    "max_tokens": 2048
+  }
+}

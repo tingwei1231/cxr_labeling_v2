@@ -1,0 +1,164 @@
+{
+  "department": "thoracic_surgery",
+  "report_type": "CXR",
+  "version": "0.1.0-draft",
+  "purpose": "clinical",
+  "approval_status": "PENDING_CLINICAL_REVIEW",
+  "reference": "cxr/label_contract.json (cxr-label/1)",
+  "findings": {
+    "atelectasis": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "cardiomegaly": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "consolidation": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "edema": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "effusion": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "emphysema": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "fibrosis": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "hernia": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "infiltration": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "mass": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "nodule": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "pleural_thickening": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "pneumonia": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "pneumothorax": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "tuberculosis": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "other": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    },
+    "no_abnormalities": {
+      "labels": [
+        "POSITIVE",
+        "NEGATIVE",
+        "UNCERTAIN",
+        "NOT_MENTIONED"
+      ],
+      "absence": "unresolved"
+    }
+  },
+  "rules": []
+}
