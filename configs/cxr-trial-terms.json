@@ -1,5 +1,5 @@
 {
-  "atelectasis": {"用詞":["atelectasis","plate-like atelectasis","subsegmental atelectasis"],"間接":["collapse","volume loss"]},
+  "atelectasis": {"用詞":["atelectasis","plate-like atelectasis","subsegmental atelectasis","linear atelectasis"],"間接":["collapse","volume loss"]},
   "cardiomegaly": {"用詞":["cardiomegaly","enlarged heart size","enlarged cardiac silhouette"],"間接":["heart size","cardiac silhouette","heart seems not enlarged"],"縮寫線索":["CTR"]},
   "consolidation": {"用詞":["consolidation","airspace consolidation","air-space consolidation"],"間接":["air-space opacity","air bronchogram"]},
   "edema": {"用詞":["pulmonary edema","pulmonary oedema","interstitial edema"],"間接":["edema","Kerley B lines"]},
@@ -7,7 +7,7 @@
   "emphysema": {"用詞":["emphysema","emphysematous change"],"間接":["hyperinflation","flattened diaphragm"],"縮寫線索":["COPD"]},
   "fibrosis": {"用詞":["fibrosis","interstitial fibrosis","fibrotic change"],"間接":["honeycombing","fibrotic"]},
   "hernia": {"用詞":["hiatal hernia","hiatus hernia"],"間接":["hernia","retrocardiac air-fluid level"]},
-  "infiltration": {"用詞":["infiltration","infiltrate","infiltrates"],"間接":["groundglass haziness","increased lung markings"]},
+  "infiltration": {"用詞":["infiltration","infiltrate","infiltrates","patchy infiltrates"],"間接":["groundglass haziness","increased lung markings"]},
   "mass": {"用詞":["mass","mass lesion","lung mass","pulmonary mass"],"間接":["mass-like opacity"]},
   "nodule": {"用詞":["nodule","nodules","pulmonary nodule","pulmonary nodules"],"間接":["nodular opacity","nodular density"]},
   "pleural_thickening": {"用詞":["pleural thickening","apical pleural thickening"],"間接":["pleural cap","CP angle blunting"]},

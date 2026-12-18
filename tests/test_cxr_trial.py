@@ -4,6 +4,55 @@ from cxr_trial import NORMAL, TERMS, check_candidate, trial
 
 
 class TrialTest(unittest.TestCase):
+    def test_extended_phrases(self):
+        for phrase, key, label in [
+            ("[2] linear atelectasis over RUL", "atelectasis", "POSITIVE"),
+            ("Patchy infiltrates in bilateral lower lungs", "infiltration", "POSITIVE"),
+            ("A 1.8 cm nodule in RUL", "nodule", "POSITIVE"),
+            ("Suspicious mass at left lower lung", "mass", "UNCERTAIN"),
+            ("Questionable small nodule", "nodule", "UNCERTAIN"),
+            ("Pulmonary edema is not excluded", "edema", "UNCERTAIN"),
+            ("Unremarkable heart size and position", "cardiomegaly", "NEGATIVE"),
+            ("Left pneumothorax with visible pleural line", "pneumothorax", "POSITIVE"),
+            ("Hiatal hernia with retrocardiac air-fluid level", "hernia", "POSITIVE"),
+            ("Emphysema with flattened diaphragm", "emphysema", "POSITIVE"),
+        ]:
+            report = "Findings: " + phrase + "."
+            row = trial(report)[key]
+            self.assertEqual(row["label"], label)
+            span, = row["evidence"]
+            self.assertEqual(report[span["start"]:span["end"]], phrase)
+            self.assertIsNone(trial("History: " + phrase)[key]["label"])
+        rows = trial("Cardiomegaly with pulmonary edema. No pulmonary edema.")
+        self.assertEqual(rows["cardiomegaly"]["label"], "POSITIVE")
+        self.assertEqual(rows["edema"]["decision_status"], "NEEDS_REVIEW")
+        self.assertIsNone(trial("Clear lungs.")[NORMAL]["label"])
+        self.assertIsNone(trial("No mass or suspicious nodule.")["mass"]["label"])
+
+    def test_negative_lists(self):
+        for phrase in ("No pulmonary edema no consolidation",
+                       "No evidence of pulmonary edema or consolidation",
+                       "No pulmonary edema, pleural effusion, and consolidation",
+                       "portable ap s/p cabg unremarkable heart size and position no pulmonary edema no consolidation"):
+            report = "Findings: " + phrase + "."
+            rows = trial(report)
+            for key in ("edema", "consolidation"):
+                self.assertEqual(rows[key]["label"], "NEGATIVE")
+                span, = rows[key]["evidence"]
+                self.assertEqual(report[span["start"]:span["end"]], phrase)
+            self.assertIsNone(rows[NORMAL]["label"])
+            rows = trial(report + " Pulmonary edema is present.")
+            self.assertEqual(rows["edema"]["decision_status"], "NEEDS_REVIEW")
+            self.assertEqual(rows["consolidation"]["label"], "NEGATIVE")
+
+    def test_negative_scope(self):
+        for phrase in ("History: No pulmonary edema or consolidation",
+                       "Comparison: No pulmonary edema or consolidation",
+                       "No pulmonary edema and possible consolidation",
+                       "No pulmonary edema, consolidation is present",
+                       "No pulmonary edema or unknown phrase"):
+            self.assertIsNone(trial(phrase)["edema"]["label"])
+
     def test_terms_and_evidence(self):
         self.assertEqual(len(TERMS), 15)
         for key, term in TERMS.items():
@@ -84,12 +133,12 @@ class TrialTest(unittest.TestCase):
         from cxr_benchmark import candidates
         from collections import Counter
         calls = []
-        text = "No PTX. Questionable nodule."
+        text = "No PTX. Questionable nodular opacity."
         rows = trial(text)
 
         def send(report, keys):
             calls.append(list(keys))
-            return {k: ("possible|Questionable nodule" if len(calls) == 2 else "possible|missing")
+            return {k: ("possible|Questionable nodular opacity" if len(calls) == 2 else "possible|missing")
                     if k == "nodule" else "" for k in keys}
 
         counts = Counter()

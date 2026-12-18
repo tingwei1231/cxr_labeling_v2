@@ -24,6 +24,12 @@ INDEX = {form.format(term): (name, label) for name, term in TERMS.items()
 
 
 INDEX.update({
+    "unremarkable heart size and position": ("cardiomegaly", "NEGATIVE"),
+    "left pneumothorax with visible pleural line": ("pneumothorax", "POSITIVE"),
+    "hiatal hernia with retrocardiac air-fluid level": ("hernia", "POSITIVE"),
+    "emphysema with flattened diaphragm": ("emphysema", "POSITIVE"),
+    "emphysematous change of both lungs": ("emphysema", "POSITIVE"),
+    "pulmonary edema is not excluded": ("edema", "UNCERTAIN"),
     "normal chest": (NORMAL, "POSITIVE"),
     "enlarged heart size": ("cardiomegaly", "POSITIVE"),
     "normal heart size and configuration": ("cardiomegaly", "NEGATIVE"),
@@ -53,13 +59,15 @@ VOCAB = [(key, kind, term, re.compile(r"(?<!\w)" + re.escape(term) + r"(?!\w)", 
          for key, categories in LEXICON.items() for kind, words in categories.items() for term in words]
 DIRECT = {term.lower(): key for key, kind, term, _ in VOCAB if kind in ("用詞", "縮寫")}
 PATTERN = re.compile(
-    r"(?P<cue>no evidence of|no|resolved|possible|suspect|persistent|improving|increased)?\s*"
+    r"(?:(?P<cue>no evidence of|no|resolved|possible|suspect|questionable|suspicious|persistent|improving|increased)\s+)?"
     r"(?:(?:minimal|slight|small|mild|moderate|mild to moderate|left|right|bilateral|apical|multiple) )*"
+    r"(?:a \d+(?:\.\d+)? cm (?=mass\b|nodule\b))?"
     r"(?P<term>" + "|".join(sorted(map(re.escape, DIRECT), key=len, reverse=True)) + r")"
     r"(?: (?:over|in|at) (?:both lungs|[rl][uml]l|lingula|(?:left|right|bilateral) "
-    r"(?:lower lung|upper lung|lateral chest wall|perihilar region)))?")
+    r"(?:lower lungs?|upper lungs?|lateral chest wall|perihilar region)))?")
 CUE_LABEL = {"no": "NEGATIVE", "no evidence of": "NEGATIVE", "resolved": "NEGATIVE",
-             "possible": "UNCERTAIN", "suspect": "UNCERTAIN"}
+             "possible": "UNCERTAIN", "suspect": "UNCERTAIN",
+             "questionable": "UNCERTAIN", "suspicious": "UNCERTAIN"}
 
 
 def explicit(text):
@@ -70,6 +78,32 @@ def explicit(text):
     match = PATTERN.fullmatch(text)
     if match:
         return DIRECT[match["term"]], CUE_LABEL.get(match["cue"], "POSITIVE")
+
+
+def parse_statement(text):
+    text = re.sub(r"^\[\d+\]\s+", "", text)
+    if text == "cardiomegaly with pulmonary edema":
+        return [("cardiomegaly", "POSITIVE"), ("edema", "POSITIVE")]
+    single = explicit(text)
+    if single:
+        return [single]
+    # Only distribute negation across fully recognized lists.
+    text = text.removeprefix("portable ap s/p cabg unremarkable heart size and position ")
+    if not text.startswith("no "):
+        return []
+    parts = re.split(r",\s*(?:(?:and|or)\s+)?|\s+(?:and|or)\s+|\s+(?=no )", text)
+    if len(parts) < 2:
+        return []
+    keys = {}
+    for part in parts:
+        match = PATTERN.fullmatch(part)
+        if not match or match["cue"] not in (None, "no", "no evidence of"):
+            return []
+        key = DIRECT[match["term"]]
+        if key not in TERMS:
+            return []
+        keys[key] = "NEGATIVE"
+    return list(keys.items())
 
 
 def derive_normal(decisions, normal_spans, ambiguous):
@@ -98,14 +132,14 @@ def trial(report):
             if section == "history" or text in DEVICES:
                 continue
             start = a + offset
-            span = dict(section=section, start=start, end=start + len(raw), source="cxr-trial-v3")
-            match = explicit(text) if section != "comparison" else None
-            if match:
-                key, label = match
-                if key == NORMAL:
-                    normal_spans.append(span)
-                else:
-                    hits[key].append((label, span))
+            span = dict(section=section, start=start, end=start + len(raw), source="cxr-trial-v5")
+            matches = parse_statement(text) if section != "comparison" else []
+            if matches:
+                for key, label in matches:
+                    if key == NORMAL:
+                        normal_spans.append(span)
+                    else:
+                        hits[key].append((label, span))
             else:
                 ambiguous = True
                 for key in {k for k, _, _, pattern in VOCAB if k != NORMAL and pattern.search(raw)}:

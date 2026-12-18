@@ -7,7 +7,7 @@ from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
 
 from cxr_benchmark import ROOT, reports
-from cxr_trial import DEVICES, LEXICON, VOCAB, explicit, statements, trial
+from cxr_trial import DEVICES, LEXICON, VOCAB, parse_statement, statements, trial
 
 
 def sheet(book, name, headers, widths, editable=0):
@@ -63,7 +63,7 @@ def generate(path):
     unmatched = defaultdict(set)
     for j, text in enumerate(data, 2):
         for raw, _ in statements(text):
-            if not explicit(raw.lower()):
+            if not parse_statement(raw.lower()):
                 unmatched[raw].add(j)
     for raw, ids in sorted(unmatched.items(), key=lambda item: -len(item[1])):
         hits = sorted({key for key, _, _, pat in VOCAB if pat.search(raw)})
