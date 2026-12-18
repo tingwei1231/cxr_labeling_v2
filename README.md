@@ -48,3 +48,5 @@
     python deployment/recovery_check.py work/recovery-50000
 
 工作包與驗收狀態見 [進度與驗收](docs/acceptance.md)。舊版追溯見 [基準與遷移對照](docs/baseline.md)。
+
+醫師標註轉換、評估指令及後續進度見 [CXR 開發與驗收計畫](docs/v2/cxr_physician_plan.md)。

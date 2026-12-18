@@ -1,0 +1,18 @@
+{
+  "atelectasis": {"用詞":["atelectasis","plate-like atelectasis","subsegmental atelectasis"],"間接":["collapse","volume loss"]},
+  "cardiomegaly": {"用詞":["cardiomegaly","enlarged heart size","enlarged cardiac silhouette"],"間接":["heart size","cardiac silhouette","heart seems not enlarged"],"縮寫線索":["CTR"]},
+  "consolidation": {"用詞":["consolidation","airspace consolidation","air-space consolidation"],"間接":["air-space opacity","air bronchogram"]},
+  "edema": {"用詞":["pulmonary edema","pulmonary oedema","interstitial edema"],"間接":["edema","Kerley B lines"]},
+  "effusion": {"用詞":["pleural effusion","pleural effusions"],"疑似錯字":["pleural effussion"],"間接":["effusion","effusions","meniscus sign","CP angle blunting"]},
+  "emphysema": {"用詞":["emphysema","emphysematous change"],"間接":["hyperinflation","flattened diaphragm"],"縮寫線索":["COPD"]},
+  "fibrosis": {"用詞":["fibrosis","interstitial fibrosis","fibrotic change"],"間接":["honeycombing","fibrotic"]},
+  "hernia": {"用詞":["hiatal hernia","hiatus hernia"],"間接":["hernia","retrocardiac air-fluid level"]},
+  "infiltration": {"用詞":["infiltration","infiltrate","infiltrates"],"間接":["groundglass haziness","increased lung markings"]},
+  "mass": {"用詞":["mass","mass lesion","lung mass","pulmonary mass"],"間接":["mass-like opacity"]},
+  "nodule": {"用詞":["nodule","nodules","pulmonary nodule","pulmonary nodules"],"間接":["nodular opacity","nodular density"]},
+  "pleural_thickening": {"用詞":["pleural thickening","apical pleural thickening"],"間接":["pleural cap","CP angle blunting"]},
+  "pneumonia": {"用詞":["pneumonia","pneumonic patch"],"間接":["pneumonic","pneumonitis"]},
+  "pneumothorax": {"用詞":["pneumothorax"],"縮寫":["PTX"],"疑似錯字":["pneumothrax"],"間接":["visible pleural line"]},
+  "tuberculosis": {"用詞":["tuberculosis","pulmonary tuberculosis"],"縮寫":["TB","pulmonary TB"],"間接":["fibrocalcified lesion","cavitary lesion"]},
+  "no_abnormalities": {"正常描述":["normal chest radiograph","normal chest","normal CXR"],"間接":["clear lungs","no active lung lesion","both lung fields are clear","no obvious active lung lesion is seen"]}
+}

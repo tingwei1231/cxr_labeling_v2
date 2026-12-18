@@ -20,7 +20,7 @@ def interval(success, total):
     return [max(0, center - half), min(1, center + half)]
 
 
-def evaluate(store, job_id, gold_path):
+def evaluate(store, job_id, gold_path, *, physician=False):
     gold = {}
     with open(gold_path, encoding="utf-8-sig", newline="") as handle:
         for row in csv.DictReader(handle):
@@ -37,6 +37,8 @@ def evaluate(store, job_id, gold_path):
             if key in predicted:
                 raise ValueError("DUPLICATE_PREDICTION")
             predicted[key] = row["label"] or row["decision_status"]
+            if physician and predicted[key] == "NOT_MENTIONED":
+                predicted[key] = "NEGATIVE"
     matrices = defaultdict(Counter)
     for (report, finding), label in gold.items():
         matrices[finding][label, predicted.get((report, finding), "MISSING")] += 1

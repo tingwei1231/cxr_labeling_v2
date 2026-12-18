@@ -7,9 +7,11 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 
+from cxr_samples import prepare_samples
 from evaluation import evaluate
 from fixtures import CASES, synthetic_package
 from knowledge import load_package, publish, retire
+from physician import prepare
 from pipeline import MODES, control, create_job, run, summary
 from rule_mining import backtest, mine
 from storage import Store
@@ -53,6 +55,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("work"))
     commands = parser.add_subparsers(dest="command", required=True)
+    samples = commands.add_parser("prepare-cxr-samples")
+    samples.add_argument("reports", type=Path)
+    samples.add_argument("draft", type=Path)
+    physician = commands.add_parser("prepare-physician")
+    physician.add_argument("path", type=Path)
     importer = commands.add_parser("import")
     importer.add_argument("path")
     importer.add_argument("--key", default="source_key")
@@ -72,6 +79,8 @@ def main():
         command.add_argument("job")
         if name in ("export", "evaluate"):
             command.add_argument("path")
+        if name == "evaluate":
+            command.add_argument("--physician", action="store_true")
         if name == "export":
             command.add_argument("--finding")
     commands.add_parser("worker")
@@ -85,6 +94,10 @@ def main():
     args = parser.parse_args()
     store = Store(args.root)
     match args.command:
+        case "prepare-cxr-samples":
+            value = prepare_samples(store, args.reports, args.draft)
+        case "prepare-physician":
+            value = prepare(store, args.path)
         case "import":
             value = store.import_data(args.path, args.key, args.text)
         case "publish":
@@ -113,7 +126,7 @@ def main():
         case "export":
             value = store.export(args.job, args.path, args.finding)
         case "evaluate":
-            value = evaluate(store, args.job, args.path)
+            value = evaluate(store, args.job, args.path, physician=args.physician)
         case "demo":
             value = summary(store, demo(args.root, args.count))
         case "mine":
