@@ -6,6 +6,15 @@ mode=()
 if (( $# == 0 )); then
     root=$(mktemp -d work/cxr-benchmark/p1-XXXXXXXX)
     levels=(1 2 4 8 16)
+elif [[ $# == 1 && $1 == --p4-full ]]; then
+    root=$(mktemp -d work/cxr-benchmark/p4-full-XXXXXXXX)
+    levels=(16 32)
+    mode=(--p4-full)
+    .venv/bin/python cxr_concurrency.py --prepare-full "$root"
+elif [[ $# == 1 && $1 == --p4 ]]; then
+    root=$(mktemp -d work/cxr-benchmark/p4-XXXXXXXX)
+    levels=(16 32)
+    mode=(--p4)
 elif [[ $# == 1 && $1 == --full ]]; then
     root=$(mktemp -d work/cxr-benchmark/p3-XXXXXXXX)
     levels=(8 16)
@@ -41,7 +50,7 @@ CHECK
         fi
     done
 else
-    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full]"
+    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full]"
     exit 2
 fi
 echo "$root"
@@ -66,7 +75,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 for level in "${levels[@]}"; do
-    id=$("${docker_cmd[@]}" run -d --rm --name "cxr-${root##*/}-$level"         --gpus all --shm-size=8g -p 127.0.0.1:8000:8000         --mount "type=bind,src=$PWD/models/gemma-4-26B-A4B-it,dst=/model,readonly"         -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1         "$image" /model --served-model-name gemma-4-26b-a4b-it         --host 0.0.0.0 --port 8000 --dtype bfloat16 --max-model-len 4096         --max-num-seqs "$level" --gpu-memory-utilization 0.85         --limit-mm-per-prompt '{"image":0,"audio":0}')
+    id=$("${docker_cmd[@]}" run -d --rm --name "cxr-${root##*/}-$level" \
+        --gpus all --shm-size=8g -p 127.0.0.1:8000:8000 \
+        --mount "type=bind,src=$PWD/models/gemma-4-26B-A4B-it,dst=/model,readonly" \
+        -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
+        "$image" /model --served-model-name gemma-4-26b-a4b-it \
+        --host 0.0.0.0 --port 8000 --dtype bfloat16 --max-model-len 4096 \
+        --max-num-seqs "$level" --gpu-memory-utilization 0.85 \
+        --limit-mm-per-prompt '{"image":0,"audio":0}')
     echo "level=$level container=$id"
     deadline=$((SECONDS+1200))
     until curl -fs --noproxy '*' --max-time 3 http://127.0.0.1:8000/health >/dev/null; do

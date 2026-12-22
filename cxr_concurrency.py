@@ -88,22 +88,25 @@ def prepare_full(root):
     print("Verified v5 baseline: 512 reports, 371 quotes")
 
 
-def group(root, level, simulate=False, full=False):
+def group(root, level, simulate=False, full=False, p4=False):
+    clients = 32 if p4 else 16
+    reference = 16 if p4 else 1
     data = reports()
     indices = range(len(data)) if full else random.Random(42).sample(range(len(data)), 64)
     items = [(i+2, data[i]) for i in indices]
     manifest = root / "excel_rows.json"
-    if level == 1:
+    if level == reference and not full:
         save(manifest, [i for i, _ in items])
-    assert json.loads(manifest.read_text()) == [i for i, _ in items]
+    if json.loads(manifest.read_text()) != [i for i, _ in items]:
+        raise ValueError("Sample order mismatch")
     dest = root / str(level)
     dest.mkdir()
     send = (lambda text, keys: dict.fromkeys(keys, "")) if simulate else local
     summaries = []
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    with ThreadPoolExecutor(max_workers=clients) as pool:
         def batch(inputs):
             return list(pool.map(lambda item: process(item, send), inputs))
-        warm = batch(items[:16])
+        warm = batch(items[:clients])
         if any(s["requests"] and not (s["quoted"] + s["empty"]) for _, _, s, _ in warm):
             raise RuntimeError("Warmup failed")
         for run in range(1, 2 if full else 4):
@@ -125,13 +128,13 @@ def group(root, level, simulate=False, full=False):
             durations = sorted(t for _, _, _, t in results)
             rows = {str(i): r for i, r, _, _ in results}
             save(dest / f"{run}.json", rows)
-            base = json.loads((root / ("v5.json" if full else "1/1.json")).read_text())
+            base = json.loads((root / ("v5.json" if full else f"{reference}/1.json")).read_text())
             diff = compare(base, rows)
             save(dest / f"{run}-diff.json", diff)
             errors = sum(v for k, v in stats.items() if k not in
                          ("requests", "retries", "empty", "quoted", "exhausted"))
             total = stats["quoted"] + stats["empty"] + stats["exhausted"]
-            summary = dict(level=level, run=run, simulated=simulate, seconds=seconds,
+            summary = dict(level=level, clients=clients, run=run, simulated=simulate, seconds=seconds,
                            reports=len(items), reports_per_min=len(items)*60/seconds, median_s=statistics.median(durations),
                            p95_s=durations[(95*len(items)-1)//100], differences=len(diff), stats=stats,
                            request_error_rate=errors/max(1, stats["requests"]),
@@ -146,7 +149,21 @@ def group(root, level, simulate=False, full=False):
 
 
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--prepare-full"]:
+    if sys.argv[1:2] in (["--p4"], ["--p4-full"]):
+        full = sys.argv[1] == "--p4-full"
+        root, level = Path(sys.argv[2]), int(sys.argv[3])
+        if level not in (16, 32):
+            raise ValueError("P4 requires level 16 or 32")
+        speed = group(root, level, p4=True, full=full)
+        runs = json.loads((root / "16/summary.json").read_text())
+        baseline = statistics.median(r["reports_per_min"] for r in runs)
+        print("Median reports/min", speed, "speedup vs level 16", speed / baseline)
+        if level == 32:
+            for run in range(1, len(runs) + 1):
+                a, b = [json.loads((root / str(n) / f"{run}.json").read_text())
+                        for n in (16, 32)]
+                save(root / f"16-vs-32-{run}.json", compare(a, b))
+    elif sys.argv[1:2] == ["--prepare-full"]:
         prepare_full(Path(sys.argv[2]))
     elif sys.argv[1:2] == ["--full"]:
         root, level = Path(sys.argv[2]), int(sys.argv[3])
