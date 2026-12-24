@@ -227,6 +227,38 @@ class Store:
             names = counts.columns
             return rows, [dict(zip(names, values)) for values in counts.fetchall()]
 
+    def review_item(self, job_id, *, finding=None, status=None, reason=None, offset=0):
+        """Count and select within one verified FINAL snapshot, never the live input files."""
+        import duckdb
+
+        if status not in (None, "NEEDS_REVIEW", "UNRESOLVED") or type(offset) is not int or offset < 0:
+            raise ValueError("INVALID_REVIEW_FILTER")
+        job, commits, stamp = self.snapshot(job_id)
+        result = dict(snapshot_at=stamp, job_status=job["status"], reports=0, fields=0,
+                      pending=0, unresolved=0, exhausted=0, row=None)
+        if not commits:
+            return result
+        paths = [str(self.checked_path(c)) for c in commits]
+        with closing(duckdb.connect(config={"autoload_known_extensions": False,
+                                           "autoinstall_known_extensions": False})) as db:
+            selected = db.sql("""SELECT * FROM read_parquet(?)
+                WHERE decision_status IN ('NEEDS_REVIEW', 'UNRESOLVED')
+                  AND (? IS NULL OR finding_id = ?)
+                  AND (? IS NULL OR decision_status = ?)
+                  AND (? IS NULL OR reason_code = ?)""",
+                params=[paths, finding, finding, status, status, reason, reason])
+            counts = selected.aggregate("""count(distinct report_id), count(*),
+                count(*) FILTER (WHERE decision_status = 'NEEDS_REVIEW'),
+                count(*) FILTER (WHERE decision_status = 'UNRESOLVED'),
+                count(*) FILTER (WHERE reason_code = 'MODEL_RETRY_EXHAUSTED')""").fetchall()[0]
+            result.update(zip(("reports", "fields", "pending", "unresolved", "exhausted"), counts))
+            if offset < result["fields"]:
+                item = selected.order("""CASE WHEN reason_code = 'MODEL_RETRY_EXHAUSTED' THEN 0
+                    WHEN decision_status = 'NEEDS_REVIEW' THEN 1 ELSE 2 END,
+                    report_id, finding_id""").limit(1, offset)
+                result["row"] = dict(zip(item.columns, item.fetchall()[0]))
+        return result
+
     def export(self, job_id, target, finding=None):
         target = Path(target)
         suffix = target.suffix.lower()
