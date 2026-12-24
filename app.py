@@ -10,6 +10,7 @@ from fixtures import synthetic_package
 from knowledge import load_package, publish
 from pipeline import control, create_job, summary
 from result_view import explore, review_queue
+from review_export import build as review_stats, export_review
 from rule_mining import mine
 from storage import Store
 
@@ -73,6 +74,50 @@ def uploaded(file, action):
         return action(path)
     finally:
         path.unlink(missing_ok=True)
+
+
+def review_reports(job, finding):
+    st.subheader("覆核統計與 Excel 報表")
+    st.caption("統計依上方病徵篩選，留空可查看全任務。Excel 報表需指定單一病徵 ID。")
+    left, right = st.columns(2)
+    calculate = left.button("計算覆核統計")
+    export = right.button("建立覆核 Excel 報表", disabled=not finding)
+    if not (calculate or export):
+        return
+    if export:
+        folder = store.root / "exports"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{job}-review-{uuid.uuid4().hex[:8]}.xlsx"
+        try:
+            report = export_review(store, job, finding, path)
+        except ValueError as exc:
+            messages = {"NO_MATCHING_RESULTS": "沒有符合篩選的已提交結果。",
+                        "EXCEL_ROW_LIMIT": "工作表超過 Excel 列數上限。",
+                        "EXCEL_CELL_LIMIT": "欄位文字超過 Excel 儲存格上限。"}
+            if str(exc) not in messages:
+                raise
+            st.error(messages[str(exc)])
+            return
+        st.success(f"已寫入 {path}")
+    else:
+        report = review_stats(store, job, finding)
+    meta = report["metadata"]
+    st.caption(f"快照時間（UTC） {meta['snapshot_at']}")
+    if meta["incomplete"]:
+        st.warning("任務尚未完成，僅統計快照當下已提交的結果。")
+    if not report["summary"]:
+        st.info("目前沒有符合條件的已提交結果。")
+        return
+
+    def percent(rate):
+        return "—" if rate is None else f"{rate:.2%}"
+
+    st.dataframe([{"病徵": key, "總欄位": v["total"], "應覆核": v["eligible"],
+                   "已覆核": v["reviewed"], "待覆核": v["pending"], "完成率": percent(v["completion"]),
+                   "可比較": v["comparable"], "修正": v["changed"], "修正率": percent(v["correction"]),
+                   "新增判定": v["added"]} for key, v in report["summary"].items()], hide_index=True)
+    st.caption("完成率以原始待審及未決欄位為分母。修正率只比較有原始標籤或候選的已覆核欄位。"
+               "沒有比較基準的覆核列為新增判定。— 表示分母為零。")
 
 
 def render():
@@ -148,13 +193,17 @@ def render():
                 st.json(uploaded(file, lambda path: evaluate(store, job, path)))
         else:
             finding = explore(store, job)
+            st.subheader("原始標註匯出")
             suffix = st.radio("匯出格式", ["csv", "parquet", "xlsx"], horizontal=True)
-            if st.button("建立匯出快照"):
+            if suffix == "xlsx" and not finding:
+                st.info("請在上方指定單一病徵 ID 後再匯出 Excel。")
+            if st.button("建立匯出快照", disabled=suffix == "xlsx" and not finding):
                 folder = store.root / "exports"
                 folder.mkdir(exist_ok=True)
                 path = folder / f"{job}-{uuid.uuid4().hex[:8]}.{suffix}"
                 meta = store.export(job, path, finding)
                 st.success(f"已寫入 {path}" + ("（部分結果）" if meta["incomplete"] else ""))
+            review_reports(job, finding)
     else:
         st.info("請先建立任務。")
 

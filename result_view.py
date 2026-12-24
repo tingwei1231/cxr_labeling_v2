@@ -167,7 +167,7 @@ def review_queue(store, job):
     if message:
         (st.success if message[0] == "success" else st.error)(message[1])
     reviewed = st.radio("覆核進度", ["尚未覆核", "已覆核"], horizontal=True) == "已覆核"
-    st.caption("依原始判定狀態與原因篩選。覆核紀錄獨立保存，結果頁與匯出仍呈現原始結果。")
+    st.caption("依原始判定狀態與原因篩選。覆核紀錄獨立保存，可在「結果與匯出」建立覆核 Excel 報表。")
     state_col, reason_col, finding_col = st.columns(3)
     status = REVIEW_STATUSES[state_col.selectbox("判定狀態", list(REVIEW_STATUSES))]
     reason = REVIEW_REASONS[reason_col.selectbox("覆核原因", list(REVIEW_REASONS))]

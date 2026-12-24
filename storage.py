@@ -190,6 +190,7 @@ class Store:
         commits = db.execute("SELECT * FROM commits WHERE job_id=? AND stage='FINAL' ORDER BY unit",
                              (job_id,)).fetchall()
         return dict(job), [dict(row) for row in commits], now()
+
     def checked_path(self, record):
         path = self.root / record["path"]
         if not path.is_file() or hash_file(path) != record["hash"]:
