@@ -74,3 +74,25 @@ def process(text, raw, simulate=()):
             reasons.append("inconsistent:" + stage)
     return dict(raw=raw, output=result, events=events, reasons=reasons,
                 status="pending" if reasons else "unflagged", revisions=[])
+
+
+def export(records, metadata, base):
+    dest = Path(mkdtemp(prefix="pipeline-", dir=base))
+    (dest / "audit.json").write_text(json.dumps(dict(metadata=metadata, records=records),
+                                                indent=2, ensure_ascii=False))
+    book = Workbook()
+    book.remove(book.active)
+    rows = [[i, "\n".join(r["reasons"]), *[(r["output"] or {}).get(k) for k in KEYS], None]
+            for i, r in enumerate(records, 1) if r["status"] == "pending"]
+    ws = sheet(book, "待覆核", ["批次序號", "覆核原因", *KEYS, "確認理由"],
+               [14, 44, *[22]*len(KEYS), 48], rows)
+    for i, row in enumerate(rows, 2):
+        ws.row_dimensions[i].height = max(44, 22 * len(row[1].splitlines()))
+    sheet(book, "說明", ["項目", "內容"], [20, 85], [
+        ["模式", ", ".join(metadata["simulate"]) or "原始預測，候選規則未套用"],
+        ["填寫", "依批次序號對照本批報告。確認或修改各欄為 0 或 1，填寫確認理由。未完成者留空理由。"],
+        ["範圍", "僅限本機開發集。序號從 1 起算，不是原始 Excel 列號。"]])
+    book.create_sheet("批次").append([hash_file(dest / "audit.json")])
+    book["批次"].sheet_state = "hidden"
+    book.save(dest / "queue.xlsx")
+    print(dest, dict(Counter(r["status"] for r in records)))
