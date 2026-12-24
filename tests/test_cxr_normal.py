@@ -21,3 +21,9 @@ class NormalSimulation(unittest.TestCase):
         self.assertEqual(simulate([row], [set()], ARMS["combined"]), [row])
         with self.assertRaises(ValueError):
             simulate([row], [], ARMS["combined"])
+
+    def test_exclusions_are_clause_local(self):
+        for text in ("No old fracture.", "Catheter removed.", "Without fixation.",
+                     "Possible degenerative change.", "History of old fracture."):
+            self.assertFalse(cues(text) & ARMS["combined"], text)
+        self.assertIn("device", cues("No fracture. Catheter in place."))

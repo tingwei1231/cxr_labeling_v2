@@ -24,8 +24,18 @@ ARMS = {
 
 
 def cues(report):
-    text = norm(report)
-    return {name for name, pattern in PATTERNS.items() if re.search(pattern, text)}
+    flags = set()
+    for part in re.split(r"[.;\n]", report):
+        text = norm(part)
+        uncertain = re.search(
+            r"\b(?:no|not|without|absent|removed|removal|possible|suspected|resolved|history of)\b",
+            text)
+        for name, pattern in PATTERNS.items():
+            if uncertain and name not in ("negative_fracture", "apical"):
+                continue
+            if re.search(pattern, text):
+                flags.add(name)
+    return flags
 
 
 def simulate(predictions, features, selected):
