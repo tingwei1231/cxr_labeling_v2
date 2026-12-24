@@ -16,6 +16,7 @@ from physician import prepare
 from pipeline import MODES, control, create_job, run, summary
 from rule_mining import backtest, mine
 from storage import DATASET_ROLES, Store
+from validation_freeze import freeze, verify, worker_profile
 
 
 def demo(root, count=6):
@@ -78,11 +79,18 @@ def main():
     job.add_argument("package")
     job.add_argument("--mode", choices=MODES, default="rule-only")
     job.add_argument("--model", type=Path)
+    for name in ("freeze-job", "verify-job"):
+        command = commands.add_parser(name)
+        command.add_argument("job")
+        if name == "verify-job":
+            command.add_argument("freeze_id")
     for name in ("run", "status", "pause", "resume", "cancel", "export", "evaluate"):
         command = commands.add_parser(name)
         command.add_argument("job")
         if name in ("export", "evaluate"):
             command.add_argument("path")
+        if name == "run":
+            command.add_argument("--freeze-id")
         if name == "evaluate":
             command.add_argument("--physician", action="store_true")
         if name == "export":
@@ -116,7 +124,14 @@ def main():
         case "create":
             model = json.loads(args.model.read_text(encoding="utf-8")) if args.model else None
             value = create_job(store, args.dataset, args.package, args.mode, model)
+        case "freeze-job":
+            value = dict(freeze_id=freeze(store.root, worker_profile(store, args.job)))
+        case "verify-job":
+            verify(store.root, args.freeze_id, worker_profile(store, args.job))
+            value = dict(verified=True, freeze_id=args.freeze_id)
         case "run":
+            if args.freeze_id is not None:
+                verify(store.root, args.freeze_id, worker_profile(store, args.job))
             started = time.perf_counter()
             before = summary(store, args.job)["counts"].get("reports", 0)
             run(store, args.job)
