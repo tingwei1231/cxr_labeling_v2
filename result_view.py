@@ -92,3 +92,50 @@ def explore(store, job):
         st.dataframe(counts)
     st.caption("匯出涵蓋符合病徵篩選的所有頁面，以建立快照當下的已提交結果為準。")
     return finding
+
+
+REVIEW_STATUSES = {"全部待審與未決": None, "待審": "NEEDS_REVIEW", "未決": "UNRESOLVED"}
+REVIEW_REASONS = {
+    "全部原因": None, "推論失敗（重試耗盡）": "MODEL_RETRY_EXHAUSTED",
+    "規則衝突": "RULE_CONFLICT", "模型候選待確認": "MODEL_SEMANTIC_REVIEW",
+    "超出模型上下文": "CONTEXT_LIMIT", "缺少可靠規則": "NO_RELIABLE_RULE",
+    "上游判定未完成": "UPSTREAM_NOT_RESOLVED",
+}
+
+
+def review_queue(store, job):
+    st.subheader("人工覆核")
+    st.caption("唯讀檢視 · 僅列出已提交的待審與未決欄位，優先顯示重試耗盡案件。")
+    state_col, reason_col, finding_col = st.columns(3)
+    status = REVIEW_STATUSES[state_col.selectbox("判定狀態", list(REVIEW_STATUSES))]
+    reason = REVIEW_REASONS[reason_col.selectbox("覆核原因", list(REVIEW_REASONS))]
+    finding = finding_col.text_input("病徵 ID 篩選", key="review-finding").strip() or None
+    scope = (job, status, reason, finding)
+    if st.session_state.get("review-scope") != scope:
+        st.session_state["review-scope"] = scope
+        st.session_state["review-index"] = 0
+    index = st.session_state["review-index"]
+    result = store.review_item(job, finding=finding, status=status, reason=reason, offset=index)
+    total = result["fields"]
+    for col, (title, key) in zip(st.columns(4), [
+            ("符合報告", "reports"), ("待審欄位", "pending"),
+            ("其中重試耗盡", "exhausted"), ("未決欄位", "unresolved")]):
+        col.metric(title, f"{result[key]:,}")
+    if result["job_status"] in ("PENDING", "RUNNING"):
+        st.caption("任務尚在進行，新增提交可能改變順序。請以報告 ID 和病徵核對案件。")
+    if not total:
+        st.info("沒有符合條件的已提交欄位。請檢查判定狀態與覆核原因是否相符。")
+        return
+
+    def move(target):
+        st.session_state["review-index"] = target
+
+    if not result["row"]:
+        st.button("回到第一筆", on_click=move, args=(0,))
+        return
+    row = result["row"]
+    prev, position, following = st.columns([1, 4, 1])
+    prev.button("上一筆", disabled=index == 0, on_click=move, args=(index - 1,), width="stretch")
+    following.button("下一筆", disabled=index + 1 >= total, on_click=move, args=(index + 1,), width="stretch")
+    position.text(f"第 {index+1:,} / {total:,} 欄 · 報告 {row['report_id'][:12]} · {row['finding_id']}")
+    details(store, job, row)

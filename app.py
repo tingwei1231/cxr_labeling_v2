@@ -9,7 +9,7 @@ from evaluation import evaluate
 from fixtures import synthetic_package
 from knowledge import load_package, publish
 from pipeline import control, create_job, summary
-from result_view import explore
+from result_view import explore, review_queue
 from rule_mining import mine
 from storage import Store
 
@@ -79,7 +79,7 @@ def render():
     st.title("臨床報告分類 V2")
     st.caption("離線開發環境 · 使用合成資料")
     page = st.sidebar.radio("功能", ["任務總覽", "匯入與建任務", "規則管理", "規則探勘",
-                                     "結果與匯出", "評估", "模型"])
+                                     "結果與匯出", "人工覆核", "評估", "模型"])
     with closing(store.connect()) as db:
         datasets = [row[0] for row in db.execute("SELECT id FROM datasets")]
         packages = {f"{r['department']} · {r['version']}": r["hash"] for r in db.execute(
@@ -140,7 +140,9 @@ def render():
         queue()
     elif jobs:
         job = st.selectbox("任務", jobs)
-        if page == "評估":
+        if page == "人工覆核":
+            review_queue(store, job)
+        elif page == "評估":
             file = st.file_uploader("標準答案 CSV", type=["csv"])
             if file and st.button("計算指標"):
                 st.json(uploaded(file, lambda path: evaluate(store, job, path)))
