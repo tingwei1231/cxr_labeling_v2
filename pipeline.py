@@ -331,7 +331,7 @@ def summary(store, job_id):
                                         datetime.fromisoformat(row["committed"])).total_seconds() <= 60]
     recent_reports = sum(json.loads(row["stats"])["reports"] for row in recent)
     throughput = recent_reports / 60 if recent else None
-    return dict(job_id=job_id, status=job["status"], total_reports=total,
+    return dict(job_id=job_id, status=job["status"], mode=manifest["mode"], total_reports=total,
                 committed_units=len(commits), counts=dict(counts), snapshot_at=stamp, error=job["error"],
                 rule_units=stage_counts.get("RULE", 0), recent_reports_per_second=throughput,
                 eta_seconds=(max(0, total - counts["reports"]) / throughput if throughput else None))

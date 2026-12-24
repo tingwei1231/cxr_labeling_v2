@@ -41,3 +41,11 @@ FINAL 資料，不自動載入醫師檔、改動 worker、套用候選規則或�
 執行 `.venv/bin/python -B -m unittest discover -s tests -p test_ui_baseline.py`。
 Streamlit AppTest 使用臨時工作目錄，檢查空佇列、六份合成資料、七頁載入、結果查詢及 CSV 匯出。
 此測試透過 demo 同步執行任務，未啟動常駐 worker、真實瀏覽器或 GPU。
+
+## P1.23.2 任務總覽
+
+每三秒刷新。標題列顯示任務識別碼前綴、模式、狀態、已提交報告進度及非零的待審與耗盡欄位。
+執行中顯示近 60 秒提交份數與估算時間。工作單位尚未提交時可能顯示零，無樣本時不估算剩餘時間。
+已判定、待審、未決依 FINAL 的 decision_status 分開計數。重試耗盡已計入待審。
+模型失敗嘗試依請求次數統計，同一次請求可涉及多個欄位。勾選「顯示原始統計」可核對計數。
+執行 `.venv/bin/python -B -m unittest discover -s tests -p 'test_ui*.py'` 驗證合成任務及控制項。

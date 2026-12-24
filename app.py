@@ -16,6 +16,53 @@ st.set_page_config(page_title="Clinical Labeling V2", layout="wide")
 store = Store(os.environ.get("CLINICAL_WORK", "work"))
 
 
+MODES = {"rule-only": "僅規則", "full": "完整分類", "benchmark": "效能驗證"}
+STATUS = {"PENDING": "排隊中", "RUNNING": "執行中", "PAUSED": "已暫停",
+          "COMPLETED": "已完成", "FAILED": "失敗", "CANCELLED": "已取消"}
+
+
+def job_panel(stats):
+    counts = stats["counts"]
+    done, total = counts.get("reports", 0), stats["total_reports"]
+    exhausted = counts.get("reason:MODEL_RETRY_EXHAUSTED", 0)
+    review = counts.get("NEEDS_REVIEW", 0)
+    state = stats["status"]
+    title = (f"{stats['job_id'][:12]} · {MODES[stats['mode']]} · {STATUS[state]} · "
+             f"{done:,} / {total:,} 份")
+    if review:
+        title += f" · 待審 {review:,} 欄"
+    if exhausted:
+        title += f" · 重試耗盡 {exhausted:,} 欄"
+    with st.expander(title, expanded=state in ("RUNNING", "FAILED")):
+        st.progress(done / total if total else 0, text=f"已提交 {done:,} / {total:,} 份報告")
+        st.caption(f"工作單位 · 規則已提交 {stats['rule_units']:,} · 最終結果已提交 {stats['committed_units']:,}")
+        if state == "RUNNING":
+            speed = round((stats["recent_reports_per_second"] or 0) * 60)
+            eta = stats["eta_seconds"]
+            estimate = f"預估剩餘 {eta / 60:.1f} 分鐘" if eta is not None else "暫無法估算剩餘時間"
+            st.caption(f"近 60 秒提交 {speed:,} 份 · {estimate}")
+        if stats["error"]:
+            st.error(f"工作失敗（{stats['error']}）")
+        for col, (name, number) in zip(st.columns(3), [
+                ("已判定欄位", counts.get("RESOLVED", 0)),
+                ("待審欄位", review), ("未決欄位", counts.get("UNRESOLVED", 0))]):
+            col.metric(name, f"{number:,}")
+        if exhausted:
+            st.warning(f"待審欄位中有 {exhausted:,} 欄已耗盡重試次數，請人工覆核。")
+        if stats["mode"] != "rule-only":
+            st.caption(f"模型請求 {counts.get('model_requests', 0):,} 次 · "
+                       f"失敗嘗試 {counts.get('model_failed_attempts', 0):,} 次（含重試）")
+        choices = {"pause": "暫停", "resume": "續跑", "cancel": "取消"}
+        states = {"PENDING": ["pause", "cancel"], "RUNNING": ["pause", "cancel"],
+                  "PAUSED": ["resume", "cancel"], "FAILED": ["resume", "cancel"]}
+        for action in states.get(state, []):
+            if st.button(choices[action], key=f"{stats['job_id']}-{action}"):
+                control(store, stats["job_id"], action)
+                st.rerun()
+        if st.checkbox("顯示原始統計", key=f"{stats['job_id']}-counts"):
+            st.json(counts)
+
+
 def uploaded(file, action):
     folder = store.root / "uploads"
     folder.mkdir(exist_ok=True)
@@ -59,8 +106,7 @@ def render():
             with st.form("job"):
                 dataset = st.selectbox("資料集", datasets)
                 package = st.selectbox("已發布規則包", packages)
-                modes = {"僅規則": "rule-only", "完整分類": "full", "效能驗證": "benchmark"}
-                mode = modes[st.radio("模式", modes, horizontal=True)]
+                mode = st.radio("模式", list(MODES), format_func=MODES.get, horizontal=True)
                 model_file = st.file_uploader("本機模型設定 JSON", type=["json"])
                 if st.form_submit_button("加入佇列"):
                     model = None if mode == "rule-only" else (
@@ -84,25 +130,10 @@ def render():
         def queue():
             with closing(store.connect()) as db:
                 current = [row[0] for row in db.execute("SELECT id FROM jobs ORDER BY created DESC")]
+            if current:
+                st.caption("每 3 秒更新一次。欄位統計只計入已提交的最終結果。")
             for job in current:
-                stats = summary(store, job)
-                with st.expander(f"{job[:12]} · {stats['status']}"):
-                    done, total = stats["counts"].get("reports", 0), stats["total_reports"]
-                    st.progress(done / total if total else 0, text=f"已提交 {done} / {total} 筆")
-                    st.caption(f"規則已提交 {stats['rule_units']} 個工作單位")
-                    if stats["eta_seconds"] is not None and stats["status"] == "RUNNING":
-                        st.caption(f"近一分鐘平均 {stats['recent_reports_per_second']:.2f} 筆／秒 · "
-                                   f"預估剩餘 {stats['eta_seconds'] / 60:.1f} 分鐘")
-                    if stats["error"]:
-                        st.error(f"工作失敗（{stats['error']}）")
-                    st.json(stats["counts"])
-                    choices = {"pause": "暫停", "resume": "續跑", "cancel": "取消"}
-                    states = {"PENDING": ["pause", "cancel"], "RUNNING": ["pause", "cancel"],
-                              "PAUSED": ["resume", "cancel"], "FAILED": ["resume", "cancel"]}
-                    for action in states.get(stats["status"], []):
-                        if st.button(choices[action], key=f"{job}-{action}"):
-                            control(store, job, action)
-                            st.rerun()
+                job_panel(summary(store, job))
             if not current:
                 st.info("目前沒有任務。")
         queue()
