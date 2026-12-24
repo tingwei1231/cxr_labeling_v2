@@ -16,6 +16,13 @@ elif [[ $# == 1 && ( $1 == --retry-ab || $1 == --retry-abc || $1 == --retry-bd |
     levels=(32)
     mode=("$1")
     .venv/bin/python cxr_concurrency.py --prepare-full "$root"
+elif [[ $# == 2 && $1 == --repeat-64 && $2 =~ ^gb10-[[:alnum:]]{8}$ ]]; then
+    root="work/cxr-benchmark/$2"
+    runner=cxr_repeat64.py
+    levels=(64)
+    status=$(.venv/bin/python "$runner" "$root" --check)
+    echo "$status"
+    [[ $status != *Complete ]] || exit 0
 elif [[ $# == 2 && $1 == --resume-gb10 && $2 =~ ^gb10-[[:alnum:]]{8}$ ]]; then
     root="work/cxr-benchmark/$2"
     runner=cxr_gb10.py
@@ -79,7 +86,7 @@ CHECK
         fi
     done
 else
-    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --gb10-full | --resume-gb10 gb10-RUNID | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
+    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --gb10-full | --repeat-64 gb10-RUNID | --resume-gb10 gb10-RUNID | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
     exit 2
 fi
 echo "$root"
@@ -119,6 +126,8 @@ for level in "${levels[@]}"; do
         [[ $("${docker_cmd[@]}" inspect --format '{{.State.Running}}' "$id") == true ]]
         sleep 5
     done
-    .venv/bin/python "$runner" "${mode[@]}" "$root" "$level" | tee "$root/$level.log"
+    log="$root/$level.log"
+    if [[ $runner == cxr_repeat64.py ]]; then log=$(mktemp "$root/repeat-64-XXXXXXXX.log"); fi
+    .venv/bin/python "$runner" "${mode[@]}" "$root" "$level" | tee "$log"
     cleanup
 done
