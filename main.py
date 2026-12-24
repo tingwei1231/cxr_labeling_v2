@@ -14,7 +14,7 @@ from knowledge import load_package, publish, retire
 from physician import prepare
 from pipeline import MODES, control, create_job, run, summary
 from rule_mining import backtest, mine
-from storage import Store
+from storage import DATASET_ROLES, Store
 
 
 def demo(root, count=6):
@@ -64,6 +64,8 @@ def main():
     importer.add_argument("path")
     importer.add_argument("--key", default="source_key")
     importer.add_argument("--text", default="report")
+    importer.add_argument("--role", choices=DATASET_ROLES, default="development",
+                          help="Reserve holdout inputs without enabling development jobs")
     publisher = commands.add_parser("publish")
     publisher.add_argument("path")
     publisher.add_argument("--publisher", required=True)
@@ -99,7 +101,7 @@ def main():
         case "prepare-physician":
             value = prepare(store, args.path)
         case "import":
-            value = store.import_data(args.path, args.key, args.text)
+            value = store.import_data(args.path, args.key, args.text, role=args.role)
         case "publish":
             with closing(store.connect()) as db:
                 value = publish(db, load_package(args.path), args.publisher)

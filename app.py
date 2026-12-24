@@ -139,6 +139,7 @@ def render():
             with closing(store.connect()) as db:
                 st.success(f"已發布 {publish(db, package, name)[:12]}")
     elif page == "匯入與建任務":
+        st.caption("此頁只匯入開發資料。請勿上傳獨立驗證資料。")
         with st.form("import"):
             file = st.file_uploader("報告資料", type=["csv", "parquet", "xlsx"])
             key = st.text_input("來源列鍵欄位", "source_key")
