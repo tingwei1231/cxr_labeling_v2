@@ -19,3 +19,20 @@ class GB10(unittest.TestCase):
                 resources(path)
             with self.assertRaises(ValueError):
                 run(Path(d), 128)
+
+    def test_timeout_retry_and_exhaustion(self):
+        from collections import Counter
+        from cxr_benchmark import TERMS, candidates
+        for recover in (True, False):
+            rows = {k: dict(decision_status="UNRESOLVED") for k in TERMS}
+            stats = Counter()
+
+            def send(text, keys):
+                if stats["requests"] == 1 or not recover:
+                    raise TimeoutError()
+                return dict.fromkeys(keys, "")
+
+            candidates("synthetic", rows, stats, send)
+            self.assertEqual(stats["requests"], 2)
+            self.assertEqual(stats["retries"], 1)
+            self.assertEqual(stats["exhausted"], 0 if recover else len(rows))
