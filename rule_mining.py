@@ -9,6 +9,7 @@ import pyarrow.parquet as pq
 
 from collections import Counter
 
+from storage import development_manifest
 from core import canonical, classify_rules, sections, validate_package
 
 
@@ -19,13 +20,14 @@ def mine(store, dataset_id, limit=100, ngram=3):
         dataset = db.execute("SELECT manifest FROM datasets WHERE id=?", (dataset_id,)).fetchone()
     if dataset is None:
         raise ValueError("UNKNOWN_DATASET")
+    data = development_manifest(dataset["manifest"])
     folder = store.root / "candidates"
     folder.mkdir(exist_ok=True)
     path = folder / f"{uuid.uuid4().hex}.sqlite"
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("CREATE TABLE patterns (kind TEXT, section TEXT, pattern TEXT, occurrences INTEGER, "
                    "example TEXT, PRIMARY KEY(kind,section,pattern))")
-        for shard in json.loads(dataset["manifest"])["shards"]:
+        for shard in data["shards"]:
             for batch in pq.ParquetFile(store.checked_path(shard)).iter_batches():
                 for row in batch.to_pylist():
                     report = row["text"]
@@ -64,7 +66,7 @@ def backtest(store, dataset_id, package, sample_size=50):
     if row is None:
         raise ValueError("UNKNOWN_DATASET")
     counts, samples = Counter(), []
-    for shard in json.loads(row[0])["shards"]:
+    for shard in development_manifest(row[0])["shards"]:
         for batch in pq.ParquetFile(store.checked_path(shard)).iter_batches():
             for report in batch.to_pylist():
                 counts["reports"] += 1

@@ -11,7 +11,7 @@ import pyarrow.parquet as pq
 from core import canonical, classify_rules, derive, digest, result
 from inference import PROMPT, request, validate_model, validate_reply
 from knowledge import representative_examples, retrieve
-from storage import RESULT_SCHEMA, now, write_parquet
+from storage import RESULT_SCHEMA, development_manifest, now, write_parquet
 
 VERSIONS = {"preprocessing": "sections/1", "validator": "review-gate/2",
             "pipeline": "chunk/2", "prompt": digest(PROMPT)}
@@ -38,6 +38,7 @@ def create_job(store, dataset_id, package_hash, mode, model=None, chunk_size=100
                             (package_hash,)).fetchone()
         if not dataset or not lookup:
             raise ValueError("DATASET_OR_PUBLISHED_PACKAGE_REQUIRED")
+        data = development_manifest(dataset["manifest"])
         package = json.loads(lookup["payload"])
         if digest(lookup["payload"]) != package_hash:
             raise ValueError("PACKAGE_HASH_MISMATCH")
@@ -48,7 +49,7 @@ def create_job(store, dataset_id, package_hash, mode, model=None, chunk_size=100
         db.execute("INSERT INTO jobs VALUES (?, ?, 'PENDING', ?, ?, NULL)",
                    (job_id, canonical(manifest), stamp, stamp))
         unit = 0
-        for shard in json.loads(dataset["manifest"])["shards"]:
+        for shard in data["shards"]:
             for start in range(0, shard["rows"], chunk_size):
                 db.execute("INSERT INTO units(job_id,unit,shard,offset,size) VALUES (?,?,?,?,?)",
                            (job_id, unit, shard["path"], start, min(chunk_size, shard["rows"] - start)))
@@ -81,7 +82,7 @@ def load_locked(store, job_id):
             digest(package) != manifest["package_hash"] or
             schema_hash(package_value) != manifest["schema_hash"]):
         raise ValueError("LOCKED_FINGERPRINT_MISMATCH")
-    return manifest, json.loads(dataset), package_value, commits
+    return manifest, development_manifest(dataset), package_value, commits
 
 
 def claim(store, job_id):

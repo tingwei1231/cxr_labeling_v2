@@ -15,15 +15,15 @@ from openpyxl import Workbook
 from cxr_induction import KEYS, ROOT, sheet, verified
 from cxr_trial import trial
 from evaluation import ratio
-from storage import hash_file
+from storage import development_datasets, development_manifest, hash_file
 
 BASE = ROOT / "work/physician"
 
 
 def inputs():
     with closing(sqlite3.connect((BASE/"state.sqlite").as_uri()+"?mode=ro",uri=True)) as db:
-        row, = db.execute("select manifest from datasets").fetchall()
-    manifest = json.loads(row[0])
+        row, = development_datasets(db)
+    manifest = development_manifest(row[1])
     texts = []
     for part in manifest["shards"]:
         path = BASE / part["path"]

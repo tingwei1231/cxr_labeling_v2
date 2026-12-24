@@ -12,7 +12,7 @@ from pipeline import control, create_job, summary
 from result_view import explore, review_queue
 from review_export import build as review_stats, export_review
 from rule_mining import mine
-from storage import Store
+from storage import Store, development_datasets
 
 st.set_page_config(page_title="Clinical Labeling V2", layout="wide")
 store = Store(os.environ.get("CLINICAL_WORK", "work"))
@@ -126,7 +126,7 @@ def render():
     page = st.sidebar.radio("功能", ["任務總覽", "匯入與建任務", "規則管理", "規則探勘",
                                      "結果與匯出", "人工覆核", "評估", "模型"])
     with closing(store.connect()) as db:
-        datasets = [row[0] for row in db.execute("SELECT id FROM datasets")]
+        datasets = [row[0] for row in development_datasets(db)]
         packages = {f"{r['department']} · {r['version']}": r["hash"] for r in db.execute(
             "SELECT * FROM packages WHERE status='PUBLISHED'")}
         jobs = [r[0] for r in db.execute("SELECT id FROM jobs ORDER BY created DESC")]

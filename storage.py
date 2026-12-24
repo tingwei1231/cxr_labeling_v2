@@ -9,6 +9,7 @@ from collections import Counter
 from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -44,6 +45,28 @@ CREATE TABLE IF NOT EXISTS review_events (
     PRIMARY KEY(job_id, report_id, finding_id, version));
 CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, payload TEXT NOT NULL);
 """
+
+
+DATASET_ROLES = ("development", "holdout")
+
+
+def development_datasets(db):
+    return db.execute("""SELECT id,manifest FROM datasets
+        WHERE json_type(manifest,'$.role') IS NULL OR json_extract(manifest,'$.role')='development'""")
+
+
+def development_manifest(payload):
+    data = json.loads(payload)
+    if data.get("role", "development") != "development":
+        raise ValueError("DEVELOPMENT_DATASET_REQUIRED")
+    return data
+
+
+def check_source_role(db, source_hash, role):
+    for row in db.execute("SELECT manifest FROM datasets WHERE json_extract(manifest, '$.source_hash')=?",
+                          (source_hash,)):
+        if json.loads(row[0]).get("role", "development") != role:
+            raise ValueError("DATASET_ROLE_CONFLICT")
 
 
 def now():
@@ -114,7 +137,9 @@ class Store:
         db.row_factory = sqlite3.Row
         return db
 
-    def import_data(self, path, key, body, shard_size=10_000):
+    def import_data(self, path, key, body, shard_size=10_000, *, role="development"):
+        if role not in DATASET_ROLES:
+            raise ValueError("INVALID_DATASET_ROLE")
         if shard_size < 1 or key == body:
             raise ValueError("INVALID_INPUT_MAPPING")
         path = Path(path)
@@ -122,22 +147,26 @@ class Store:
         mapping = dict(version="text-columns/1", key=key, body=body)
         dataset_id = digest(canonical([source_hash, mapping, shard_size, path.suffix.lower()]))
         # Each concurrent import writes a separate generation; only one can register.
-        generation = self.root / "inputs" / uuid.uuid4().hex
-        manifest = dict(dataset_id=dataset_id, source_hash=source_hash, mapping=mapping,
+        generation = self.root / ("inputs" if role == "development" else "holdout-inputs") / uuid.uuid4().hex
+        manifest = dict(dataset_id=dataset_id, source_hash=source_hash, mapping=mapping, role=role,
                         shards=[], accepted=0, rejected=0, errors={})
         buffer, reasons = [], Counter()
 
         def flush():
             file = generation / f"{len(manifest['shards']):06}.parquet"
-            fingerprint = write_parquet(file, buffer, REPORT_SCHEMA)
+            fingerprint = write_parquet(Path(staging) / file.name, buffer, REPORT_SCHEMA)
             manifest["shards"].append(dict(path=file.relative_to(self.root).as_posix(),
                                            hash=fingerprint, rows=len(buffer)))
             buffer.clear()
 
-        with closing(self.connect()) as db:
+        with closing(self.connect()) as db, TemporaryDirectory(dir=self.root, prefix=".import-") as staging:
+            check_source_role(db, source_hash, role)
             existing = db.execute("SELECT manifest FROM datasets WHERE id=?", (dataset_id,)).fetchone()
             if existing:
-                return json.loads(existing[0])
+                data = json.loads(existing[0])
+                if data.get("role", "development") != role:
+                    raise ValueError("DATASET_ROLE_CONFLICT")
+                return data
             db.execute("CREATE TEMP TABLE seen (key TEXT PRIMARY KEY)")
             for source_key, report in mapped_rows(path, key, body):
                 if not isinstance(source_key, str) or not source_key.strip():
@@ -157,8 +186,15 @@ class Store:
             if hash_file(path) != source_hash:
                 raise ValueError("SOURCE_CHANGED_DURING_IMPORT")
             manifest.update(rejected=sum(reasons.values()), errors=dict(reasons))
+            db.commit()  # End the temporary deduplication transaction before locking registration.
             with db:
-                db.execute("INSERT OR IGNORE INTO datasets VALUES (?,?)", (dataset_id, canonical(manifest)))
+                db.execute("BEGIN IMMEDIATE")
+                check_source_role(db, source_hash, role)
+                if not db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone():
+                    if manifest["shards"]:
+                        generation.parent.mkdir(exist_ok=True)
+                        Path(staging).rename(generation)
+                    db.execute("INSERT INTO datasets VALUES (?,?)", (dataset_id, canonical(manifest)))
             return json.loads(db.execute("SELECT manifest FROM datasets WHERE id=?", (dataset_id,)).fetchone()[0])
 
     def job(self, job_id):

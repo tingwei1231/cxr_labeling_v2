@@ -13,6 +13,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from storage import development_manifest
 from physician import LABEL_MAP, SCHEMA, hash_file, read_cases
 
 NORMAL = "no_abnormalities"
@@ -33,7 +34,7 @@ def verified():
         lines = {str(row[col]).strip(): n for n,row in enumerate(sheet,2) if row[col] is not None}
     records = {}
     with closing(sqlite3.connect((base / "state.sqlite").as_uri()+"?mode=ro", uri=True)) as db:
-        manifest = json.loads(db.execute("SELECT manifest FROM datasets WHERE id=?",
+        manifest = development_manifest(db.execute("SELECT manifest FROM datasets WHERE id=?",
                                          (gold.parents[1].name,)).fetchone()[0])
     for shard in manifest["shards"]:
         file = base / shard["path"]
