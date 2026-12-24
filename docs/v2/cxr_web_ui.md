@@ -1,0 +1,43 @@
+# P1.23.1 Web UI 整合盤點
+
+2026-12-24，基準 7bd80a7。範圍是本機合成資料，依據 clinical_labeling_v2_spec.md 的介面與快照要求。
+
+## 現有資料流
+
+Streamlit 的 app.py 直接呼叫 Python 函式。操作端與 main.py worker 共用 CLINICAL_WORK，預設 work。
+worker 每兩秒巡查 PENDING、RUNNING 任務。關閉網頁不會停止 worker。模型推論的本機 HTTP 端點與操作介面分開。
+
+| 介面 | 可沿用入口 | 目前行為 |
+|---|---|---|
+| 任務總覽 | pipeline.summary、control | 每三秒更新。已提交報告進度、規則工作單位、近期速度、ETA、錯誤及暫停、續跑、取消 |
+| 匯入與建任務 | Store.import_data、pipeline.create_job | CSV、Parquet、XLSX。綁定已發布版本。非純規則模式未提供模型設定時使用 fixed |
+| 規則管理、規則探勘 | knowledge.publish、rule_mining.mine | 合成規則發布與候選探勘 |
+| 結果與匯出 | Store.query、Store.export | DuckDB 查詢、分布及 CSV、Parquet、XLSX 快照 |
+| 評估、模型 | evaluation.evaluate、deployment/local-model.example.json | 上傳標準答案計算指標，檢視設定範例 |
+
+storage.py 的 state.sqlite 以 datasets、packages、jobs 保存清單與版本，units 管工作租約，
+commits 登記 RULE 和 FINAL 的 Parquet 路徑及雜湊。Store.snapshot 固定任務與 FINAL 清單，
+Store.checked_path 核對雜湊。報告原文在輸入分片，結果分片含 report_id、finding_id、evidence、
+label、candidate_label、decision_status、reason_code、review_status。每個結果鍵由任務、報告、病徵共同識別。
+
+## 整合順序與驗收建議
+
+| 階段 | 實作方向 | 需驗證的邊界 |
+|---|---|---|
+| P1.23.2 | 沿用總覽。顯示模式、已提交報告數、待審欄位、未決欄位、重試耗盡欄位 | 從 FINAL stats 取數。reports 是報告數，NEEDS_REVIEW 和 UNRESOLVED 是欄位數。reason:MODEL_RETRY_EXHAUSTED 屬待審子集，避免重複加總。無提交時顯示零 |
+| P1.23.3 | 由任務綁定的資料集按 report_id 讀取原文，核對分片與 evidence 起訖 | 只在選取後讀取，支援多段證據，缺失或越界時提示。候選與已決標籤分開 |
+| P1.23.4 | 在 DuckDB 套用狀態、原因、病徵篩選後再分頁 | Store.query 預設僅傳回 100 列，counts 目前是全任務分布。core.result 將無標籤的未決與待審均設為 PENDING，需用 decision_status 分流，耗盡依原因碼辨識 |
+| P1.23.5 | 另存人工修訂事件，保留原始 FINAL 及舊意見 | 現有 DDL 尚無人工修訂表。記錄任務、報告、病徵、版本、前後值、理由、時間與操作者，驗證並行更新衝突 |
+| P1.23.6 | 延伸既有快照匯出與統計 | 清楚標記篩選範圍、是否包含人工修訂、快照時間與未完成狀態。檢查 Excel 列數與跨頁計數 |
+
+## 資料邊界
+
+GB10 合成回測的 1-review.json 使用批次內 Excel 列號。cxr_pipeline.py 的醫師開發集 audit.json
+使用批次序號。兩者都沒有一般任務的完整結果鍵，不得以列序直接合併。現階段沿用一般任務的
+FINAL 資料，不自動載入醫師檔、改動 worker、套用候選規則或變更並行數。
+
+## 重現
+
+執行 `.venv/bin/python -B -m unittest discover -s tests -p test_ui_baseline.py`。
+Streamlit AppTest 使用臨時工作目錄，檢查空佇列、六份合成資料、七頁載入、結果查詢及 CSV 匯出。
+此測試透過 demo 同步執行任務，未啟動常駐 worker、真實瀏覽器或 GPU。
