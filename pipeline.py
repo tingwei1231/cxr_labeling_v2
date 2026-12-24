@@ -9,6 +9,7 @@ from datetime import datetime
 import pyarrow.parquet as pq
 
 from core import canonical, classify_rules, derive, digest, result
+from dataset_audit import validate_mapping
 from inference import PROMPT, request, validate_model, validate_reply
 from knowledge import representative_examples, retrieve
 from storage import RESULT_SCHEMA, development_manifest, now, write_parquet
@@ -21,6 +22,11 @@ LEASE_SECONDS = 600
 
 def schema_hash(package):
     return digest(canonical([package["findings"], package.get("derived", {})]))
+
+
+def check_mapping(data, package):
+    validate_mapping(data["mapping"]["key"], data["mapping"]["body"], "development",
+                     package["findings"].keys() | package.get("derived", {}).keys())
 
 
 def create_job(store, dataset_id, package_hash, mode, model=None, chunk_size=1000):
@@ -42,6 +48,7 @@ def create_job(store, dataset_id, package_hash, mode, model=None, chunk_size=100
         package = json.loads(lookup["payload"])
         if digest(lookup["payload"]) != package_hash:
             raise ValueError("PACKAGE_HASH_MISMATCH")
+        check_mapping(data, package)
         manifest = dict(mode=mode, dataset_hash=digest(dataset["manifest"]), dataset_id=dataset_id,
                         package_hash=package_hash, schema_hash=schema_hash(package),
                         model=model, chunk_size=chunk_size, versions=VERSIONS)
@@ -82,7 +89,9 @@ def load_locked(store, job_id):
             digest(package) != manifest["package_hash"] or
             schema_hash(package_value) != manifest["schema_hash"]):
         raise ValueError("LOCKED_FINGERPRINT_MISMATCH")
-    return manifest, development_manifest(dataset), package_value, commits
+    data = development_manifest(dataset)
+    check_mapping(data, package_value)
+    return manifest, data, package_value, commits
 
 
 def claim(store, job_id):

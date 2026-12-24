@@ -15,7 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core import canonical, digest
-from dataset_audit import block_overlap
+from dataset_audit import block_overlap, validate_headers, validate_mapping
 
 REPORT_SCHEMA = pa.schema([(key, pa.string()) for key in ("report_id", "source_key", "text", "content_hash")])
 EVIDENCE = pa.struct([("start", pa.int64()), ("end", pa.int64()), ("section", pa.string()), ("source", pa.string())])
@@ -60,6 +60,7 @@ def development_manifest(payload):
     data = json.loads(payload)
     if data.get("role", "development") != "development":
         raise ValueError("DEVELOPMENT_DATASET_REQUIRED")
+    validate_mapping(data["mapping"]["key"], data["mapping"]["body"], "development")
     return data
 
 
@@ -101,13 +102,11 @@ def mapped_rows(path, key, body):
     if suffix == ".csv":
         with path.open(encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
-            if not {key, body} <= set(reader.fieldnames or []):
-                raise ValueError("MISSING_INPUT_COLUMNS")
+            validate_headers(reader.fieldnames or [], key, body)
             yield from ((row[key], row[body]) for row in reader)
     elif suffix == ".parquet":
         parquet = pq.ParquetFile(path)
-        if not {key, body} <= set(parquet.schema_arrow.names):
-            raise ValueError("MISSING_INPUT_COLUMNS")
+        validate_headers(parquet.schema_arrow.names, key, body)
         for batch in parquet.iter_batches(columns=[key, body]):
             yield from ((row[key], row[body]) for row in batch.to_pylist())
     elif suffix == ".xlsx":
@@ -116,8 +115,7 @@ def mapped_rows(path, key, body):
         try:
             rows = workbook.active.values
             columns = next(rows, ())
-            if not {key, body} <= set(columns):
-                raise ValueError("MISSING_INPUT_COLUMNS")
+            validate_headers(columns, key, body)
             yield from ((row[columns.index(key)], row[columns.index(body)]) for row in rows)
         finally:
             workbook.close()
@@ -141,7 +139,8 @@ class Store:
     def import_data(self, path, key, body, shard_size=10_000, *, role="development"):
         if role not in DATASET_ROLES:
             raise ValueError("INVALID_DATASET_ROLE")
-        if shard_size < 1 or key == body:
+        validate_mapping(key, body, role)
+        if shard_size < 1:
             raise ValueError("INVALID_INPUT_MAPPING")
         path = Path(path)
         source_hash = hash_file(path)

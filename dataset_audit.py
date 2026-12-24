@@ -1,5 +1,6 @@
 """Local aggregate checks over registered report shards. No gold or model access."""
 import json
+import re
 import unicodedata
 from contextlib import closing
 from itertools import chain
@@ -8,6 +9,37 @@ from pathlib import Path
 import pyarrow.parquet as pq
 
 from core import digest
+
+
+def column_id(name):
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFKC", str(name)).casefold())
+
+
+CXR_COLUMNS = {column_id(k) for k in json.loads(
+    Path(__file__).with_name("configs").joinpath("cxr-draft.json").read_text(encoding="utf-8"))["findings"]}
+ANSWER_COLUMNS = CXR_COLUMNS | {"other", "view", "groundtruth", "truth", "gold", "答案", "標註",
+                               "標準答案", "醫師判定", "醫師標註", "分類結果", "參考答案"}
+REPORT_COLUMNS = {"report", "text", "reporttext", "報告", "報告原文", "報告內容"}
+
+
+def validate_mapping(key, body, role, findings=()):
+    names = (column_id(key), column_id(body))
+    if not all(names) or names[0] == names[1]:
+        raise ValueError("INVALID_INPUT_MAPPING")
+    forbidden = ANSWER_COLUMNS | {column_id(k) for k in findings}
+    if any(n in forbidden or n.endswith(("label", "labels", "answer", "answers", "groundtruth", "標註", "答案"))
+           for n in names):
+        raise ValueError("ANSWER_COLUMN_MAPPING")
+    if role == "holdout" and names[1] not in REPORT_COLUMNS:
+        raise ValueError("HOLDOUT_REPORT_COLUMN_REQUIRED")
+
+
+def validate_headers(columns, key, body):
+    if not {key, body} <= set(columns):
+        raise ValueError("MISSING_INPUT_COLUMNS")
+    names = [column_id(c) for c in columns]
+    if any(names.count(column_id(c)) != 1 for c in (key, body)):
+        raise ValueError("AMBIGUOUS_INPUT_COLUMNS")
 
 
 def normalized_hash(text):
@@ -54,11 +86,17 @@ def block_overlap(db, store, incoming, staging):
 def audit(store):
     with closing(store.connect()) as db:
         db.execute("BEGIN")
-        datasets = 0
+        datasets = unsafe = 0
         for row in db.execute("SELECT manifest FROM datasets"):
-            index_reports(db, json.loads(row[0]), store.checked_path)
+            data = json.loads(row[0])
+            mapping = data["mapping"]
+            try:
+                validate_mapping(mapping["key"], mapping["body"], data.get("role", "development"))
+            except ValueError:
+                unsafe += 1
+            index_reports(db, data, store.checked_path)
             datasets += 1
-        result = dict(datasets=datasets, reports=0, normalization="NFKC-casefold-whitespace-v1")
+        result = dict(datasets=datasets, unsafe_mappings=unsafe, reports=0, normalization="NFKC-casefold-whitespace-v1")
         if not datasets:
             return dict(result, status="EMPTY")
         result["reports"] = db.execute("SELECT count(*) FROM report_audit").fetchone()[0]
@@ -69,7 +107,7 @@ def audit(store):
                       FROM report_audit GROUP BY {column} HAVING count(*) > 1)""").fetchone()
             result[column] = dict(zip(("duplicate_groups", "extra_rows", "cross_dataset_groups",
                                        "cross_role_groups"), groups))
-        result["status"] = ("BLOCKED" if result["normalized"]["cross_role_groups"]
+        result["status"] = ("BLOCKED" if unsafe or result["normalized"]["cross_role_groups"]
                             else "REVIEW" if result["normalized"]["duplicate_groups"]
                             else "NO_DUPLICATES" if result["reports"] else "EMPTY")
         return result
