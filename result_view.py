@@ -47,9 +47,12 @@ def details(store, job, row):
     with decision:
         st.subheader("判定詳情")
         st.text(f"病徵　{row['finding_id']}")
-        st.text(f"最終標籤　{row['label'] or '尚未判定'}")
+        if "review_version" in row:
+            st.text(f"原始標籤　{row['label'] or '尚未判定'}")
+        else:
+            st.text(f"最終標籤　{row['label'] or '尚未判定'}")
         st.text(f"模型候選　{row['candidate_label'] or '無紀錄'}")
-        if row["reason_code"] == "MODEL_RETRY_EXHAUSTED":
+        if row["reason_code"] == "MODEL_RETRY_EXHAUSTED" and not row.get("review_version"):
             st.warning("模型重試耗盡，需人工覆核。")
         st.text(f"狀態　{row['decision_status']}\n來源　{row['source']}\n原因　{row['reason_code']}")
         st.text(f"規則版本　{row['rule_version']}\n命中規則　{', '.join(row['rule_ids'] or []) or '無'}"
@@ -103,24 +106,84 @@ REVIEW_REASONS = {
 }
 
 
+def submit_review(store, key, version, token, candidate):
+    """Bind the submission to the displayed result, even if the queue has moved."""
+    state = st.session_state
+    choice = state[token + "-choice"]
+    reviewer = state[token + "-reviewer"]
+    rationale = state[token + "-reason"]
+    if not choice or not reviewer.strip() or not rationale.strip():
+        state["review-message"] = ("error", "請選擇判定並填寫覆核人員及理由。")
+        return
+    accept = choice == "接受模型候選"
+    try:
+        saved = store.save_review(*key, expected_version=version, reviewer=reviewer,
+                                  rationale=rationale, action="accept" if accept else "manual",
+                                  label=None if accept else choice)
+    except ValueError as exc:
+        message = ("此欄位已有新版本，未儲存本次修改。請到已覆核清單查看最新紀錄。"
+                   if str(exc) == "STALE_REVIEW" else "未儲存。請核對原始結果及規則包。")
+        state["review-message"] = ("error", message)
+        return
+    state["review-message"] = ("success", f"已儲存 {key[1][:12]} · {key[2]} · 第 {saved} 版"
+                               f"（{candidate if accept else choice}）")
+    if not version:
+        state["review-index"] = 0
+
+
+def review_form(store, job, row):
+    key = (job, row["report_id"], row["finding_id"])
+    version = row["review_version"]
+    history = store.review_history(*key)
+    if len(history) != version:
+        st.warning("覆核紀錄已更新，請重新整理。")
+        return
+    if history:
+        st.subheader("覆核歷程")
+        st.text(f"目前覆核標籤　{history[-1]['label']} · 第 {version} 版")
+        st.dataframe([{"版本": h["version"], "時間（UTC）": h["created"], "覆核人員": h["reviewer"],
+                       "方式": "接受候選" if h["action"] == "accept" else "人工判定",
+                       "前值": h["previous_label"], "覆核標籤": h["label"], "理由": h["rationale"]}
+                      for h in reversed(history)], hide_index=True)
+    token = f"edit-{job}-{key[1]}-{key[2]}-{version}"
+    labels = list(store.review_labels(job, key[2]))
+    candidate = row["candidate_label"]
+    if candidate in labels:
+        labels.insert(0, "接受模型候選")
+    with st.form(token):
+        st.caption("新增覆核紀錄 · 原始結果會保留。請使用覆核人員代號，理由請勿填入個資。")
+        left, right = st.columns(2)
+        left.selectbox("覆核判定", labels, index=None, key=token + "-choice",
+                       format_func=lambda value: f"接受模型候選（{candidate}）" if value == "接受模型候選" else value)
+        right.text_input("覆核人員代號", key=token + "-reviewer")
+        st.text_area("覆核理由", key=token + "-reason")
+        st.form_submit_button("儲存覆核", type="primary", on_click=submit_review,
+                              args=(store, key, version, token, candidate))
+
+
 def review_queue(store, job):
     st.subheader("人工覆核")
-    st.caption("唯讀檢視 · 僅列出已提交的待審與未決欄位，優先顯示重試耗盡案件。")
+    message = st.session_state.pop("review-message", None)
+    if message:
+        (st.success if message[0] == "success" else st.error)(message[1])
+    reviewed = st.radio("覆核進度", ["尚未覆核", "已覆核"], horizontal=True) == "已覆核"
+    st.caption("依原始判定狀態與原因篩選。覆核紀錄獨立保存，結果頁與匯出仍呈現原始結果。")
     state_col, reason_col, finding_col = st.columns(3)
     status = REVIEW_STATUSES[state_col.selectbox("判定狀態", list(REVIEW_STATUSES))]
     reason = REVIEW_REASONS[reason_col.selectbox("覆核原因", list(REVIEW_REASONS))]
     finding = finding_col.text_input("病徵 ID 篩選", key="review-finding").strip() or None
-    scope = (job, status, reason, finding)
+    scope = (job, status, reason, finding, reviewed)
     if st.session_state.get("review-scope") != scope:
         st.session_state["review-scope"] = scope
         st.session_state["review-index"] = 0
     index = st.session_state["review-index"]
-    result = store.review_item(job, finding=finding, status=status, reason=reason, offset=index)
+    result = store.review_item(job, finding=finding, status=status, reason=reason, offset=index, reviewed=reviewed)
     total = result["fields"]
+    prefix = "原" if reviewed else ""
     for col, (title, key) in zip(st.columns(4), [
             ("符合報告", "reports"), ("待審欄位", "pending"),
             ("其中重試耗盡", "exhausted"), ("未決欄位", "unresolved")]):
-        col.metric(title, f"{result[key]:,}")
+        col.metric(prefix + title if key in ("pending", "unresolved") else title, f"{result[key]:,}")
     if result["job_status"] in ("PENDING", "RUNNING"):
         st.caption("任務尚在進行，新增提交可能改變順序。請以報告 ID 和病徵核對案件。")
     if not total:
@@ -139,3 +202,4 @@ def review_queue(store, job):
     following.button("下一筆", disabled=index + 1 >= total, on_click=move, args=(index + 1,), width="stretch")
     position.text(f"第 {index+1:,} / {total:,} 欄 · 報告 {row['report_id'][:12]} · {row['finding_id']}")
     details(store, job, row)
+    review_form(store, job, row)
