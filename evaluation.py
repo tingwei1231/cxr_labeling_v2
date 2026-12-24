@@ -21,10 +21,36 @@ def interval(success, total):
     return [max(0, center - half), min(1, center + half)]
 
 
+CATEGORIES = {"FP": "誤判", "FN": "漏判", "INFERENCE_FAILED": "重試耗盡",
+              "MISSING": "缺失", "NEEDS_REVIEW": "待審", "UNRESOLVED": "未決",
+              "OTHER": "其他標籤差異", "MATCH": "一致"}
+
+
+def category(truth, value):
+    if value == truth:
+        return "MATCH"
+    if value in ("MISSING", "INFERENCE_FAILED", "NEEDS_REVIEW", "UNRESOLVED"):
+        return value
+    if truth == "NEGATIVE" and value == "POSITIVE":
+        return "FP"
+    if truth == "POSITIVE" and value == "NEGATIVE":
+        return "FN"
+    return "OTHER"
+
+
+def prediction(row, physician):
+    if row.get("reason_code") == "MODEL_RETRY_EXHAUSTED":
+        return "INFERENCE_FAILED"
+    value = row["label"] or row["decision_status"]
+    return "NEGATIVE" if physician and value == "NOT_MENTIONED" else value
+
+
 def metrics(counts, *, pooled=False):
     """Binary cells are strict. Rates retain all eligible gold and prediction rows."""
     truth, pred = Counter(), Counter()
+    categories = dict.fromkeys(CATEGORIES, 0)
     for (a, b), n in counts.items():
+        categories[category(a, b)] += n
         truth[a] += n
         pred[b] += n
     tp = counts["POSITIVE", "POSITIVE"]
@@ -35,7 +61,7 @@ def metrics(counts, *, pooled=False):
     rates = dict(accuracy=(correct, total), precision=(tp, called), recall=(tp, pos),
                  specificity=(tn, neg), uncertainty_recall=(counts["UNCERTAIN", "UNCERTAIN"],
                                                             truth["UNCERTAIN"]))
-    result = dict(n=total, correct=correct, TP=tp, TN=tn, FP=counts["NEGATIVE", "POSITIVE"],
+    result = dict(n=total, correct=correct, categories=categories, TP=tp, TN=tn, FP=counts["NEGATIVE", "POSITIVE"],
                   FN=counts["POSITIVE", "NEGATIVE"], gold_positive=pos, gold_negative=neg,
                   gold_uncertain=truth["UNCERTAIN"], predicted_positive=called,
                   f1=ratio(2*tp, pos + called), missing=pred["MISSING"],
@@ -49,8 +75,8 @@ def metrics(counts, *, pooled=False):
     return result
 
 
-def evaluate_snapshot(store, job_id, gold_path, *, physician=False):
-    snapshot = store.snapshot(job_id)
+def evaluate_snapshot(store, job_id, gold_path, *, physician=False, snapshot=None):
+    snapshot = snapshot or store.snapshot(job_id)
     job, _, stamp = snapshot
     fingerprint = hash_file(gold_path)
     report = evaluate(store, job_id, gold_path, physician=physician, snapshot=snapshot)
@@ -62,7 +88,7 @@ def evaluate_snapshot(store, job_id, gold_path, *, physician=False):
     return report
 
 
-def evaluate(store, job_id, gold_path, *, physician=False, snapshot=None):
+def read_gold(gold_path):
     gold = {}
     with open(gold_path, encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
@@ -75,6 +101,11 @@ def evaluate(store, job_id, gold_path, *, physician=False, snapshot=None):
             gold[key] = row["label"]
     if not gold:
         raise ValueError("EMPTY_GOLD")
+    return gold
+
+
+def evaluate(store, job_id, gold_path, *, physician=False, snapshot=None):
+    gold = read_gold(gold_path)
     predicted = {}
     extra = 0
     results = store.results(job_id) if snapshot is None else store.results(job_id, snapshot)
@@ -85,13 +116,7 @@ def evaluate(store, job_id, gold_path, *, physician=False, snapshot=None):
             continue
         if key in predicted:
             raise ValueError("DUPLICATE_PREDICTION")
-        if row.get("reason_code") == "MODEL_RETRY_EXHAUSTED":
-            value = "INFERENCE_FAILED"
-        else:
-            value = row["label"] or row["decision_status"]
-        if physician and value == "NOT_MENTIONED":
-            value = "NEGATIVE"
-        predicted[key] = value
+        predicted[key] = prediction(row, physician)
     matrices = defaultdict(Counter)
     widths = Counter()
     incorrect = set()
@@ -115,3 +140,25 @@ def evaluate(store, job_id, gold_path, *, physician=False, snapshot=None):
                 exact_match=ratio(exact, reports), exact_match_ci95=interval(exact, reports),
                 micro_f1=overall["f1"], macro_f1=ratio(sum(defined), len(defined)),
                 macro_findings=len(defined), overall=overall, findings=output)
+
+def comparisons(store, snapshot, report, gold_path, finding):
+    """Yield gold-aligned rows from the same frozen FINAL files as the aggregate."""
+    job, _, stamp = snapshot
+    meta = report["snapshot"]
+    if (job["id"] != meta["job_id"] or digest(job["manifest"]) != meta["job_fingerprint"]
+            or stamp != meta["snapshot_at"] or hash_file(gold_path) != meta["gold_sha256"]):
+        raise ValueError("EVALUATION_SNAPSHOT_MISMATCH")
+    if finding not in report["findings"]:
+        raise ValueError("UNKNOWN_EVALUATION_FINDING")
+    remaining = {rid: label for (rid, key), label in read_gold(gold_path).items() if key == finding}
+    if hash_file(gold_path) != meta["gold_sha256"]:
+        raise ValueError("GOLD_CHANGED_DURING_EVALUATION")
+    for row in store.results(job["id"], snapshot):
+        rid = row["report_id"]
+        if row["finding_id"] != finding or rid not in remaining:
+            continue
+        truth = remaining.pop(rid)
+        value = prediction(row, report["physician"])
+        yield dict(row, gold=truth, scored=value, category=category(truth, value))
+    for rid, truth in remaining.items():
+        yield dict(report_id=rid, finding_id=finding, gold=truth, scored="MISSING", category="MISSING")
