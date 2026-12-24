@@ -171,13 +171,25 @@ class Store:
     def snapshot(self, job_id):
         with closing(self.connect()) as db:
             db.execute("BEGIN")
-            job = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
-            if job is None:
-                raise ValueError("UNKNOWN_JOB")
-            commits = db.execute("SELECT * FROM commits WHERE job_id=? AND stage='FINAL' ORDER BY unit",
-                                 (job_id,)).fetchall()
-            return dict(job), [dict(row) for row in commits], now()
+            return self._snapshot(db, job_id)
 
+    def review_snapshot(self, job_id, finding):
+        with closing(self.connect()) as db:
+            db.execute("BEGIN")
+            snapshot = self._snapshot(db, job_id)
+            events = db.execute("""SELECT * FROM review_events WHERE job_id=?
+                AND (? IS NULL OR finding_id=?) ORDER BY report_id,finding_id,version""",
+                (job_id, finding, finding))
+            return snapshot, [dict(event) for event in events]
+
+    @staticmethod
+    def _snapshot(db, job_id):
+        job = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+        if job is None:
+            raise ValueError("UNKNOWN_JOB")
+        commits = db.execute("SELECT * FROM commits WHERE job_id=? AND stage='FINAL' ORDER BY unit",
+                             (job_id,)).fetchall()
+        return dict(job), [dict(row) for row in commits], now()
     def checked_path(self, record):
         path = self.root / record["path"]
         if not path.is_file() or hash_file(path) != record["hash"]:
