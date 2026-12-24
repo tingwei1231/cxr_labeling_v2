@@ -185,11 +185,29 @@ class Store:
             for batch in pq.ParquetFile(self.checked_path(commit)).iter_batches():
                 yield from batch.to_pylist()
 
-    def query(self, job_id, finding=None, limit=100):
+    def report_text(self, job_id, report_id):
+        """Read a single original report from the job's pinned input dataset."""
+        manifest = json.loads(self.job(job_id)["manifest"])
+        with closing(self.connect()) as db:
+            dataset = db.execute("SELECT manifest FROM datasets WHERE id=?",
+                                 (manifest["dataset_id"],)).fetchone()
+        if not dataset or digest(dataset[0]) != manifest["dataset_hash"]:
+            raise ValueError("INPUT_MANIFEST_MISMATCH")
+        for shard in json.loads(dataset[0])["shards"]:
+            table = pq.read_table(self.checked_path(shard), columns=["text", "content_hash"],
+                                  filters=[("report_id", "=", report_id)])
+            if len(table):
+                row, = table.to_pylist()
+                if digest(row["text"]) != row["content_hash"]:
+                    raise ValueError("REPORT_CONTENT_MISMATCH")
+                return row["text"]
+        raise ValueError("REPORT_NOT_FOUND")
+
+    def query(self, job_id, finding=None, limit=100, *, offset=0):
         """Query a frozen set of registered shards with DuckDB."""
         import duckdb
 
-        if not 1 <= limit <= 10_000:
+        if not 1 <= limit <= 10_000 or type(offset) is not int or offset < 0:
             raise ValueError("INVALID_QUERY_LIMIT")
         _, commits, _ = self.snapshot(job_id)
         if not commits:
@@ -198,7 +216,9 @@ class Store:
         with closing(duckdb.connect(config={"autoload_known_extensions": False,
                                            "autoinstall_known_extensions": False})) as db:
             filtered = db.sql("""SELECT * FROM read_parquet(?)
-                WHERE (? IS NULL OR finding_id = ?) LIMIT ?""", params=[paths, finding, finding, limit])
+                WHERE (? IS NULL OR finding_id = ?)
+                ORDER BY report_id, finding_id LIMIT ? OFFSET ?""",
+                params=[paths, finding, finding, limit, offset])
             names = filtered.columns
             rows = [dict(zip(names, values)) for values in filtered.fetchall()]
             counts = db.sql("""SELECT finding_id, label, decision_status, count(*) AS count
