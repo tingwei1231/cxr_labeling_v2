@@ -120,3 +120,85 @@ cxr-trial-v5 新增 linear atelectasis、patchy infiltrates，支援條列編號
 3. 記錄總耗時、每分鐘報告數、每份延遲中位數與第 95 百分位數、執行及排隊數、GPU 使用率、可用記憶體、交換活動、KV 快取使用率、逾時、重試及失敗率。
 4. 以並行上限 1 為基準，按來源列與病徵比對候選標籤、原文位置、空回覆和待審原因。若發生記憶體不足或服務不穩，停止升級並還原原始設定。
 5. 排除錯誤率升高或有未釐清判定差異的設定，依吞吐量中位數選擇配置，再用 512 份報告驗證。加速倍率依同批實測耗時計算。
+
+### 拒收原因重試 A/B
+
+在有 Docker 權限的 GB10 執行 `bash run_cxr_p1.sh --retry-ab`。同一個暫時容器固定服務端與用戶端並行 32，依序執行 baseline、feedback，各暖機 32 份後測同批 512 份合成報告。只有 feedback 組在首次欄位驗證失敗後，於重試提示加入病徵、拒收代碼與修正說明。連線錯誤仍沿用原提示。
+
+查看輸出目錄的 `retry-summary.json` 與 `retry-diff.json`。各組 differences 相對 v5，changes 為兩組直接差異。retry_outcomes 按病徵區分重試取得引文、空值及耗盡，未出現的計數視為零。檢查候選增減、引文位置、標籤、API 錯誤和每分鐘處理量。空值增加也可能降低耗盡數，須逐項覆核。單輪固定順序可能受快取與模型波動影響。
+
+### P1.2 時間語意重試 A/B/C
+
+執行 `bash run_cxr_p1.sh --retry-abc`。延用 A/B 的設定與順序，再跑 temporal 組。C 組僅在 B 組的欄位重試提示增加時間語意要求。純病史或已完成治療不能單獨支持當前陰性，缺乏當前證據時可回傳空值。首次請求、傳輸錯誤重試、引文驗證與待審規則保持不變。
+
+- `retry-summary.json` 最上層 changes、candidates 與 `retry-diff.json` 仍為 A 對 B。另列 baseline-vs-temporal 及 feedback-vs-temporal，逐項差異在同名 JSON。
+- `retry-review.json` 收錄任何一組重試的列號與病徵，另固定追蹤第 4、294 列 tuberculosis 與第 9 列 pneumonia。shared_retry 表示三組該項皆重試，先比對 first_rejection 是否相同，再按 span 回查本機合成報告。未重試項目無法用來判斷重試提示效果。
+- 優先檢查第 4 列有無把純病史當陰性、第 294 列是否引用當前敘述、第 9 列引文能否支持候選。分開核對空值與耗盡，避免把遺漏誤判為改善。單輪結果需人工覆核。
+
+### P1.3 病史引文檢查 B/D
+
+執行 `bash run_cxr_p1.sh --retry-bd`。同一容器依序測 feedback 與 history，沿用並行 32、每組暖機 32 份與全量 512 份。原有 A/B、A/B/C 與正式 worker 不套用 D 組規則。
+
+D 組先驗證格式與唯一逐字引文，再檢查引文與同句前文的 h/o、history of、completed treatment（不分大小寫，句界為句點、問號、驚嘆號、分號或換行）。首次命中 historical_quote 時要求另找當前證據。若重試才命中，或重試仍引用病史、回空值（empty_after_history）或失敗，保留 NEEDS_REVIEW / MODEL_RETRY_EXHAUSTED。最多兩次請求。此規則可能誤攔同句不同病徵，也無法辨認所有歷史寫法或驗證泛稱正常的引文是否支持特定病徵。
+
+查看 retry-summary.json 的 history_outcomes（按列號和病徵去重），quoted 仍需覆核，pending_review 是未取得合格替代引文的子集，已計入耗盡。retry-diff.json 比較 B 與 D。retry-review.json 含第 4、9、156、294、363、410 列及所有重試項目。第二次拒收原因見 history/1-rejections.json。檢查第 294 列能否擷取當前描述，並追蹤新增待審量與速度。
+
+### P1.4 病史引文回收 D/E
+
+執行 `bash run_cxr_p1.sh --retry-de`，同容器依序測 history 與 recovery，各暖機 32 份、全量 512 份，兩端並行 32。D 保留原設定。E 僅對第二次請求才首次命中 historical_quote 的病徵，合併送出一次附病史原因的第三次請求。第三次空值、無效引文或請求失敗都保留待審。若請求出錯，沿用既有 benchmark 中止檢查。
+
+E 在引文前文另辨認 heart size、cardiac silhouette、both lung fields、both lungs 搭配 is、are 或 cannot be 的分句，限定病史線索範圍。引文本身的病史線索仍檢查。第 482 列用來觀察句界，泛稱正常仍需覆核是否支持特定病徵。第 294 列追蹤當前證據。兩項變更同時測試，單輪整體差異無法歸因到任一項。
+
+各組 summary.json 的 history_metrics 按病徵統計 history_flagged、history_quoted、history_exhausted。曾命中病史者歸在此類，其餘耗盡依最後原因分 format_exhausted、request_exhausted。third_requests 是額外請求數，third_findings 和 third_quoted 是額外請求涉及及取得合格引文的病徵數。total_review 包含所有 NEEDS_REVIEW。零值計數可能省略。retry-diff.json 比較 D/E，retry-review.json 彙整重試與固定追蹤列，詳細原因在各組 1-rejections.json。取得合格引文仍須確認語意。
+
+### P1.5 病史遮蔽小型配對實驗
+
+執行 `bash run_cxr_p1.sh --mask-pilot`。同一暫時容器依序送出 16 次請求，每例交替 full、masked 順序。固定模擬已收到 historical_quote 的一次重試，兩組只有輸入報告不同，不測首次錯誤率或吞吐量。實驗獨立於 D/E 和正式 worker。
+
+合成 Excel 第 294 列測當前引文，第 4、156 列為純病史對照，另有五個人工合成案例。僅遮蔽恰好一段符合指定病徵、具明確結尾的既知病史，用等長空格保留位置；無法確認範圍時停止。模型回覆須通過完整原文唯一逐字驗證、可見位置與病史檢查。
+
+查看輸出目錄的 mask-pilot.json。先比較第 294 列 evidence_match 和 cue，再檢查兩例 history_only_empty、五例合成案例的引文與 cue。evidence_match 要求涵蓋指定文字（允許省略句末句點），第 294 列沒有醫師標籤，只比較引文。partial_evidence、outside_evidence、unexpected_candidate 等均需人工檢查。所有結果均維持待審。若有 request_error，輸出保留並以失敗結束。報表只記案例、病徵、結果、cue 與原文位置，不含報告或回覆原文。
+
+### P1.6 否定語意一致性 F/G
+
+執行 `bash run_cxr_p1.sh --cue-pilot`。沿用 F 的 8 例，再加 6 例（不能排除、明確否定、陽性及其他病徵否定）。每例僅送一次遮蔽後請求，F 與 G 共用回覆。G 在原文引文驗證後，檢查包含該位置的完整分句。僅支援指定的 pneumonia 和 tuberculosis 句型，規則不讀取案例預期答案。遇到複合語句或未涵蓋的表達就保留未判定。所有項目維持 NEEDS_REVIEW，不覆寫模型 cue。
+
+查看 cue-pilot.json。masked 是原 F 輸出，check 為 consistent、cue_conflict、unclassified 或 no_candidate。consistent 僅表示符合規則。metrics 的 flagged_mismatch、missed_mismatch 比較 G 標記與合成案例的 cue_mismatch，other_flags 需逐項核對。第 294 列沒有預設方向。計數未列者為零。此實驗衡量衝突偵測能力，不能用作臨床準確率。
+
+### P1.7 病史與遮蔽拒收診斷
+
+沿用 `bash run_cxr_p1.sh --cue-pilot` 的 14 例及既有提示。舊 historical_or_hidden 拆為以下 outcome，仍拒收且保持 no_candidate。先檢查可見性，再區分病史出現位置。
+
+- inside_mask 表示引文全在遮蔽範圍，crosses_mask 表示部分交疊且文字不再相符。
+- history_in_quote 表示引文本身有歷史線索，history_in_prefix 表示線索來自前文。
+- history_before_boundary 表示引文以分句標點開始，病史線索在前文，需核對是否句界誤攔。暫不裁切引文或自動放行。
+
+在 cue-pilot.json 的 masked.diagnostic 查看 quote_span、mask_span（從零起算、右端不含）、overlap_chars、visible 及 history_match。完整原文組的 mask_span 為 null。只有原文可唯一定位的此類拒收才有診斷，不記錄引文或模型回覆原文。tb-present、tb-exclude 的遮蔽範圍均為 [0, 16)，第 16 字元位置是句點，當前敘述從 18 開始。舊報表缺少拒收位置，不能據此回推實際原因。
+
+### P1.8 遮蔽後引文邊界正規化
+
+沿用 `bash run_cxr_p1.sh --cue-pilot`。僅當原引文已通過唯一逐字驗證、拒收原因為 history_before_boundary、起點恰等於遮蔽區終點且完全可見、無交疊時，才允許移除開頭的一個句點和緊隨的水平空白，並要求後面接英文字母。重新驗證裁切後的原文唯一性、可見性與病史範圍。未通過者不產生候選。原始模型 cue 不變，G 組用新位置檢查方向，仍保留人工待審。
+
+在 masked.normalization 查 original_span、normalized_span、mask_span。第 294 列及原本有效候選不需裁切。tb-exclude、tb-present 若再次從位置 16 開始，預期改從 18 開始。是否 evidence_match 仍取決於實際 cue。P1.7 的拒收紀錄沒有保存 cue，離線回放只能確認位置與不同方向的處理。
+
+### P1.9 全量整合 D/H
+
+執行 `bash run_cxr_p1.sh --retry-dh`。沿用 v5 全量資料核對與獨立容器，固定兩端並行 32，依序執行 history（D）與 integrated（H），各暖機 32 份再測 512 份合成報告。兩組各自推論，單輪差異含模型波動。正式 worker 不變。
+
+H 先執行 D。對曾命中 historical_quote 且最終耗盡的病徵，若 F 的指定句型可唯一定位病史，才對該病徵另送一次遮蔽請求。多個病徵各自遮蔽，第三次請求數按實際單病徵請求計。無唯一遮蔽區、空值或拒收仍維持待審及耗盡。新引文使用 P1.8 原文驗證，不依賴小型案例的預期答案。G 檢查 H 的所有候選，限肺炎及結核病支援句型。方向衝突保留模型標籤、引文及 NEEDS_REVIEW，原因改為 MODEL_CUE_CONFLICT。衝突仍算 quoted。
+
+- `retry-summary.json` 的 integrated.integration 記錄 mask（含 no_unique_mask）、checks、normalized；unsupported 為未涵蓋病徵，unclassified 為未辨識句型。history_metrics.third_quoted 表示遮蔽後取得合格引文，並未驗證臨床方向。
+- `retry-diff.json` 包含狀態、原因、候選及引文位置的直接差異。`retry-review.json` 收錄固定追蹤列、兩組重試項目及 H 的所有方向衝突。先檢查第 294 列有無遮蔽與當前引文，再核對第 4、156 列及方向衝突。若未觸發遮蔽，不能將回收歸因於 F。
+- `integrated/1-audit.json` 保留逐列病徵、遮蔽結果、位置與方向檢查，`integrated/1-rejections.json` 保留各次拒收。兩份均不儲存報告或模型回覆原文。
+
+### P1.10 I 組離線引文關聯性覆核
+
+執行 `.venv/bin/python -B cxr_evidence.py retry-dh-4qg1jA8z`。只讀取本機合成資料、指定 D/H 批次的 Excel 列號清單及 integrated 結果。逐項核對原文範圍、唯一性、模型標籤、稽核位置與總數。輸出至同批次 evidence-i/review.csv 及 summary.json，重跑會更新這兩個衍生檔。無需 Docker，不會更改候選或正式 worker。
+
+review.csv 依 possible_mismatch、unclassified、related、direct 排序。這些為詞彙比對結果。direct 含病徵名稱、縮寫或已知拼寫變體，related 僅命中相關描述，possible_mismatch 限指定交叉配對且未命中目標或相關詞，其他列為 unclassified。markers 只標註引文用語，不推導方向。cue_check 保留 H 組既有結果。summary.json 的 label_variants 彙整同病徵、引文忽略首尾空白、大小寫與句尾句點後相同但標籤不同的列號，須回查上下文。詞表依該批次建立，分類比例不可作為獨立驗證準確率。
+
+### P1.11 J 組離線一致性與醫師優先覆核
+
+執行 `.venv/bin/python -B cxr_consistency.py retry-dh-4qg1jA8z`。讀取原 H 批次並沿用 I 組比對，輸出 consistency-j/priority.xlsx 和 review.json。重跑另建帶序號目錄，保留舊表與醫師意見。僅供本機合成資料覆核，不含報告或引文原文。
+
+P0 為指定交叉引用、明確方向衝突或不確定用語搭配非 UNCERTAIN 標籤。P1 補列同病徵同引文但方向不同的其他候選，以及泛稱正常或未判定病徵關聯的項目。每筆只排一次，原因可重疊。P2 留在完整 JSON，未警示不代表通過。c/w 不推導方向。工作簿依原始列號與引文位置回查合成資料，意見欄僅供討論，不自動回寫。規則來自本批次，不能用旗標數推算臨床正確率。

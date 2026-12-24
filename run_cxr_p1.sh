@@ -3,9 +3,19 @@ set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p work/cxr-benchmark
 mode=()
+runner=cxr_concurrency.py
 if (( $# == 0 )); then
     root=$(mktemp -d work/cxr-benchmark/p1-XXXXXXXX)
     levels=(1 2 4 8 16)
+elif [[ $# == 1 && ( $1 == --mask-pilot || $1 == --cue-pilot ) ]]; then
+    root=$(mktemp -d work/cxr-benchmark/${1#--}-XXXXXXXX)
+    levels=(32)
+    if [[ $1 == --cue-pilot ]]; then runner=cxr_cue_pilot.py; else runner=cxr_mask_pilot.py; fi
+elif [[ $# == 1 && ( $1 == --retry-ab || $1 == --retry-abc || $1 == --retry-bd || $1 == --retry-de || $1 == --retry-dh ) ]]; then
+    root=$(mktemp -d work/cxr-benchmark/${1#--}-XXXXXXXX)
+    levels=(32)
+    mode=("$1")
+    .venv/bin/python cxr_concurrency.py --prepare-full "$root"
 elif [[ $# == 1 && $1 == --p4-full ]]; then
     root=$(mktemp -d work/cxr-benchmark/p4-full-XXXXXXXX)
     levels=(16 32)
@@ -50,7 +60,7 @@ CHECK
         fi
     done
 else
-    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full]"
+    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
     exit 2
 fi
 echo "$root"
@@ -90,6 +100,6 @@ for level in "${levels[@]}"; do
         [[ $("${docker_cmd[@]}" inspect --format '{{.State.Running}}' "$id") == true ]]
         sleep 5
     done
-    .venv/bin/python cxr_concurrency.py "${mode[@]}" "$root" "$level" | tee "$root/$level.log"
+    .venv/bin/python "$runner" "${mode[@]}" "$root" "$level" | tee "$root/$level.log"
     cleanup
 done
