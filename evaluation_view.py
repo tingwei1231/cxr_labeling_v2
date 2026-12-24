@@ -1,6 +1,13 @@
-"""Aggregate-only Streamlit presentation of a frozen evaluation."""
+"""Streamlit evaluation and on-demand local difference inspection."""
+from hashlib import sha256
+from itertools import islice
+from uuid import uuid4
 import json
 import streamlit as st
+
+from evaluation import CATEGORIES, comparisons, evaluate_snapshot
+from evaluation_export import export_differences
+from result_view import details
 
 
 def percent(value):
@@ -54,3 +61,78 @@ def show_evaluation(report):
                       for cell in m["confusion"]], hide_index=True)
     st.download_button("下載評估報表 JSON", json.dumps(report, ensure_ascii=False, indent=2),
                        file_name=f"evaluation-{meta['job_id']}.json", mime="application/json", on_click="ignore")
+
+
+def evaluation_page(store, job, uploaded):
+    st.subheader("標註評估")
+    st.caption("使用任務原始 FINAL 結果，不含人工修訂。CSV 必須包含 report_id、finding_id、label。")
+    file = st.file_uploader("標準答案 CSV", type=["csv"], key=f"gold-{job}")
+    physician = st.checkbox("將預測的 NOT_MENTIONED 視為 NEGATIVE", key=f"mapping-{job}")
+    scope = (job, physician, sha256(file.getbuffer()).hexdigest() if file else None)
+    state = st.session_state
+    if state.get("evaluation-cache", {}).get("scope") != scope:
+        state.pop("evaluation-cache", None)
+    if st.button("計算指標", disabled=file is None):
+        state.pop("evaluation-cache", None)
+        snapshot = store.snapshot(job)
+        report = uploaded(file, lambda path: evaluate_snapshot(
+            store, job, path, physician=physician, snapshot=snapshot))
+        state["evaluation-cache"] = dict(scope=scope, report=report, snapshot=snapshot)
+    if "evaluation-cache" not in state:
+        return
+    report = state["evaluation-cache"]["report"]
+    show_evaluation(report)
+    if report["matched_rows"]:
+        show_differences(store, state["evaluation-cache"]["snapshot"], report, file, uploaded)
+
+
+def show_differences(store, snapshot, report, file, uploaded):
+    meta = report["snapshot"]
+    st.subheader("差異分析")
+    st.dataframe([{"病徵": name, **{title: m["categories"][code] for code, title in CATEGORIES.items()}}
+                  for name, m in report["findings"].items()], hide_index=True)
+    finding = st.selectbox("差異明細病徵", list(report["findings"]), index=None,
+                           placeholder="選擇病徵以查閱明細或建立 Excel", key=f"diff-{meta['snapshot_at']}")
+    if not finding:
+        return
+    counts = report["findings"][finding]["categories"]
+    categories = {"全部差異": None, **{v: k for k, v in CATEGORIES.items()}}
+    left, right = st.columns([2, 1])
+    code = categories[left.selectbox("差異類型", list(categories))]
+    total = sum(counts.values()) - counts["MATCH"] if code is None else counts[code]
+    st.caption("Excel 包含所選病徵的所有類型與所有頁面。原文只在選取案件後顯示。")
+    if st.button("建立差異 Excel 報表"):
+        folder = store.root / "exports"
+        folder.mkdir(exist_ok=True)
+        target = folder / f"{meta['job_id']}-differences-{uuid4().hex}.xlsx"
+        uploaded(file, lambda path: export_differences(store, snapshot, report, path, finding, target))
+        st.success(f"已寫入 {target}")
+    if not total:
+        st.info("這個病徵沒有符合條件的欄位。")
+        return
+    token = f"{meta['snapshot_at']}-{finding}-{code}"
+    pages = (total + 24) // 25
+    page = right.number_input("明細頁碼", 1, pages, 1, key=f"diff-page-{token}")
+    offset = 25 * (page - 1)
+
+    def page_rows(path):
+        rows = comparisons(store, snapshot, report, path, finding)
+        filtered = (r for r in rows if (r["category"] != "MATCH" if code is None else r["category"] == code))
+        return list(islice(filtered, offset, offset + 25))
+
+    rows = uploaded(file, page_rows)
+    st.caption(f"第 {page} / {pages} 頁 · 共 {total:,} 筆")
+    st.dataframe([{"序號": i, "報告 ID": r["report_id"][:12], "分類": CATEGORIES[r["category"]],
+                   "標準答案": r["gold"], "原始標籤": r.get("label") or "—", "計分值": r["scored"],
+                   "模型候選": r.get("candidate_label") or "—", "原因": r.get("reason_code") or "—"}
+                  for i, r in enumerate(rows, offset + 1)], hide_index=True)
+    selection = st.selectbox("查閱差異證據", range(len(rows)), index=None, key=f"diff-case-{token}-{page}",
+                             format_func=lambda i: f"{offset+i+1} · {rows[i]['report_id'][:12]} · "
+                                                   f"{CATEGORIES[rows[i]['category']]}")
+    if selection is not None:
+        row = rows[selection]
+        st.text(f"標準答案　{row['gold']}　　計分值　{row['scored']}")
+        if row["category"] == "MISSING":
+            st.info("這筆標準答案在評估快照中沒有對應結果，無可查閱的判定證據。")
+        else:
+            details(store, meta["job_id"], row)

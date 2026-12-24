@@ -55,3 +55,31 @@ class EvaluationUI(unittest.TestCase):
             path.write_bytes(content)
             result = evaluate_snapshot(Store(root), job, path)
             self.assertEqual((result["matched_rows"], result["extra_rows"], result["missing_rows"]), (0, 6, 1))
+
+    def test_difference_inspection_and_export(self):
+        with TemporaryDirectory() as root, patch.dict(os.environ, CLINICAL_WORK=root):
+            job = demo(root)
+            row = next(Store(root).results(job))
+            data = f"report_id,finding_id,label\n{row['report_id']},alpha,NEGATIVE\nabsent,alpha,POSITIVE\n"
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
+                                    default_timeout=15).run()
+            app.sidebar.radio[0].set_value("評估").run()
+            app.file_uploader[0].set_value(("gold.csv", data.encode(), "text/csv")).run()
+            app.button[0].click().run()
+            app.selectbox[1].select("alpha").run()
+            self.assertFalse(app.exception)
+            app.selectbox[2].select("誤判").run()
+            self.assertEqual(len(app.dataframe[-1].value), 1)
+            app.selectbox[3].select_index(0).run()
+            self.assertIn("<mark>", app.get("html")[0].proto.body)
+            app.selectbox[2].select("缺失").run()
+            self.assertFalse(app.get("html"))
+            app.selectbox[3].select_index(0).run()
+            self.assertTrue(app.info)
+            next(b for b in app.button if b.label == "建立差異 Excel 報表").click().run()
+            self.assertFalse(app.exception)
+            self.assertTrue(app.success)
+            self.assertEqual(len(list((Path(root) / "exports").glob("*-differences-*.xlsx"))), 1)
+            app.checkbox[0].check().run()
+            self.assertFalse(app.metric)
+            self.assertFalse(list((Path(root) / "uploads").iterdir()))

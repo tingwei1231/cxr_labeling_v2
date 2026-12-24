@@ -5,8 +5,7 @@ from contextlib import closing
 from pathlib import Path
 
 import streamlit as st
-from evaluation import evaluate_snapshot
-from evaluation_view import show_evaluation
+from evaluation_view import evaluation_page
 from fixtures import synthetic_package
 from knowledge import load_package, publish
 from pipeline import control, create_job, summary
@@ -131,6 +130,8 @@ def render():
         packages = {f"{r['department']} · {r['version']}": r["hash"] for r in db.execute(
             "SELECT * FROM packages WHERE status='PUBLISHED'")}
         jobs = [r[0] for r in db.execute("SELECT id FROM jobs ORDER BY created DESC")]
+    if page != "評估":
+        st.session_state.pop("evaluation-cache", None)
     if page == "規則管理":
         st.write(list(packages))
         file = st.file_uploader("合成規則包", type=["yaml", "json", "xlsx"])
@@ -190,13 +191,7 @@ def render():
         if page == "人工覆核":
             review_queue(store, job)
         elif page == "評估":
-            st.subheader("標註評估")
-            st.caption("使用任務原始 FINAL 結果，不含人工修訂。CSV 必須包含 report_id、finding_id、label。")
-            file = st.file_uploader("標準答案 CSV", type=["csv"], key=f"gold-{job}")
-            physician = st.checkbox("將預測的 NOT_MENTIONED 視為 NEGATIVE", key=f"mapping-{job}")
-            if st.button("計算指標", disabled=file is None):
-                report = uploaded(file, lambda path: evaluate_snapshot(store, job, path, physician=physician))
-                show_evaluation(report)
+            evaluation_page(store, job, uploaded)
         else:
             finding = explore(store, job)
             st.subheader("原始標註匯出")
