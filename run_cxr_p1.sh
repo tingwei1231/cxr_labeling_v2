@@ -16,6 +16,20 @@ elif [[ $# == 1 && ( $1 == --retry-ab || $1 == --retry-abc || $1 == --retry-bd |
     levels=(32)
     mode=("$1")
     .venv/bin/python cxr_concurrency.py --prepare-full "$root"
+elif [[ $# == 2 && $1 == --resume-gb10 && $2 =~ ^gb10-[[:alnum:]]{8}$ ]]; then
+    root="work/cxr-benchmark/$2"
+    runner=cxr_gb10.py
+    pending=$(.venv/bin/python - "$root" <<'CHECK'
+import contextlib, sys
+from pathlib import Path
+from cxr_gb10 import remaining
+with contextlib.redirect_stdout(sys.stderr):
+    levels = remaining(Path(sys.argv[1]))
+print(*levels)
+CHECK
+)
+    [[ -n $pending ]] || { echo "All GB10 levels complete"; exit 0; }
+    read -r -a levels <<< "$pending"
 elif [[ $# == 1 && $1 == --gb10-full ]]; then
     root=$(mktemp -d work/cxr-benchmark/gb10-XXXXXXXX)
     levels=(16 32 64)
@@ -65,7 +79,7 @@ CHECK
         fi
     done
 else
-    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --gb10-full | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
+    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --gb10-full | --resume-gb10 gb10-RUNID | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
     exit 2
 fi
 echo "$root"
