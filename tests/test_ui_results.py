@@ -36,7 +36,7 @@ class Results(unittest.TestCase):
             self.assertEqual(len(app.get("html")), 1)
             text = Store(root).report_text(job, first["report_id"])
             self.assertIn(highlight(text, first["evidence"])[0], app.get("html")[0].proto.body)
-            self.assertIn("最終標籤　" + (first["label"] or "尚未判定"), [t.value for t in app.text])
+            self.assertIn("原始標籤　" + (first["label"] or "尚未判定"), [t.value for t in app.text])
             self.assertIn("模型候選　" + (first["candidate_label"] or "無紀錄"), [t.value for t in app.text])
             app.number_input[0].set_value(2).run()
             self.assertEqual(len(app.dataframe[0].value), 1)

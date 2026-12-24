@@ -47,10 +47,7 @@ def details(store, job, row):
     with decision:
         st.subheader("判定詳情")
         st.text(f"病徵　{row['finding_id']}")
-        if "review_version" in row:
-            st.text(f"原始標籤　{row['label'] or '尚未判定'}")
-        else:
-            st.text(f"最終標籤　{row['label'] or '尚未判定'}")
+        st.text(f"原始標籤　{row['label'] or '尚未判定'}")
         st.text(f"模型候選　{row['candidate_label'] or '無紀錄'}")
         if row["reason_code"] == "MODEL_RETRY_EXHAUSTED" and not row.get("review_version"):
             st.warning("模型重試耗盡，需人工覆核。")
@@ -79,8 +76,9 @@ def explore(store, job):
             key = (row["report_id"], row["finding_id"])
             entries[key] = (f"{i} · {short} · {row['finding_id']} · {row['decision_status']}", row)
             table.append({"序號": i, "報告 ID": short, "病徵": row["finding_id"],
-                          "最終標籤": row["label"], "模型候選": row["candidate_label"],
+                          "原始標籤": row["label"] or "尚未判定", "模型候選": row["candidate_label"] or "無紀錄",
                           "狀態": row["decision_status"], "來源": row["source"], "原因": row["reason_code"]})
+        st.caption("下表顯示原始判定。最新人工修訂請至「人工覆核」的「已覆核」清單或覆核 Excel 報表查看。")
         st.dataframe(table, hide_index=True)
         selected = st.selectbox("查看報告與證據", list(entries), index=None,
                                 placeholder="選取本頁的一筆標註", format_func=lambda k: entries[k][0],

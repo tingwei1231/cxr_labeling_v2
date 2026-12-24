@@ -92,6 +92,10 @@ class OperatorJourney(unittest.TestCase):
                     next(r for r in app.radio if r.label == "覆核進度").set_value("已覆核").run()
                 self.assertEqual(len(app.dataframe[-1].value), idx)
             page("結果與匯出")
+            table = app.dataframe[0].value
+            reviewed = table[table["報告 ID"] == candidate["report_id"][:12]].iloc[0]
+            self.assertEqual((reviewed["原始標籤"], reviewed["模型候選"]), ("尚未判定", "UNCERTAIN"))
+            self.assertIn("無紀錄", table["模型候選"].values)
             app.text_input[0].set_value("alpha").run()
             click("建立覆核 Excel 報表")
             ui = app.dataframe[-1].value.iloc[0]
