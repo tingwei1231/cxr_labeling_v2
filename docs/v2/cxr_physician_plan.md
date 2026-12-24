@@ -211,3 +211,24 @@ GB10 合成壓測的 64 並行不套用到這條流程。
 2026-12-24 建立開發快照 cc69702d7eafa84daee305c334ee486a6991d78f6f7f8190d5aa42d80552ec16。
 schema 0.1.0-draft，PENDING_CLINICAL_REVIEW。此快照不代表醫師已核准或完成獨立驗證。
 同日以完整 ID 再次讀取並核對 9 個模型相關檔案與設定，verified=true，未啟用候選規則。
+
+## P1.24.4 自動評估指標
+
+開發任務可在「評估」選取任務，匯入 UTF-8 CSV 長表（report_id、finding_id、label），按「計算指標」後下載 JSON。
+命令列為 `.venv/bin/python -B main.py evaluate JOB_ID GOLD.csv`，工作目錄可在 evaluate 前指定 --root。
+兩者讀取同一種已登記 FINAL 快照，排除人工修訂。報表記錄任務指紋、快照時間、未完成標記、答案檔 SHA-256 及映射模式。
+預設區分 NOT_MENTIONED 與 NEGATIVE。啟用 --physician 或勾選對應選項只轉換預測端的 NOT_MENTIONED。
+
+- 以標準答案鍵配對。空鍵、重複答案及不支援的標籤拒收。未配對的預測列只計 extra_rows。
+  缺失、未決、待審與推論重試耗盡互斥列計。候選不作為最終答案。matched_rows 為零時介面不展示分數。
+- 正確率按所有答案列精確相等計算。TP、FP、TN、FN 只列明確陽性與陰性彼此的配對，
+  四格合計可能小於答案數。Precision 分母為全部預測陽性，Recall 為全部答案陽性，
+  Specificity 為全部答案陰性，不確定召回率為全部答案不確定。分母為零時輸出 null。
+- F1 為 2 × TP /（答案陽性數 + 預測陽性數）。Micro F1 合併各欄計算，Macro F1 只平均有定義的病徵，
+  並列出納入數。缺失陽性仍會降低召回率與 F1。
+- 報告全對率要求該報告所有已提供的答案均匹配。partial_gold_reports 計算未涵蓋本次答案中所有病徵的報告數。
+  無法據此推斷沒有提供的標籤是否正確。
+- 各病徵正確率、Precision、Recall、Specificity、不確定召回率與報告全對率提供 95% Wilson 區間。
+  未對 F1 或合併欄位套用二項區間。若同一病患有多份相關報告，仍需另評估群聚效應。
+
+驗收使用合成資料。同一個 8 份任務的 CLI 和介面計算結果扣除查詢時間後相符。尚未使用保留集或設定臨床門檻。

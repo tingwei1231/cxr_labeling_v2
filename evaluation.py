@@ -3,7 +3,8 @@ import csv
 import math
 from collections import Counter, defaultdict
 
-from core import LABELS
+from core import LABELS, digest
+from storage import hash_file
 
 
 def ratio(a, b):
@@ -48,7 +49,20 @@ def metrics(counts, *, pooled=False):
     return result
 
 
-def evaluate(store, job_id, gold_path, *, physician=False):
+def evaluate_snapshot(store, job_id, gold_path, *, physician=False):
+    snapshot = store.snapshot(job_id)
+    job, _, stamp = snapshot
+    fingerprint = hash_file(gold_path)
+    report = evaluate(store, job_id, gold_path, physician=physician, snapshot=snapshot)
+    if hash_file(gold_path) != fingerprint:
+        raise ValueError("GOLD_CHANGED_DURING_EVALUATION")
+    report["snapshot"] = dict(job_id=job_id, job_status=job["status"], snapshot_at=stamp,
+                              job_fingerprint=digest(job["manifest"]), gold_sha256=fingerprint,
+                              source="FINAL", incomplete=job["status"] != "COMPLETED")
+    return report
+
+
+def evaluate(store, job_id, gold_path, *, physician=False, snapshot=None):
     gold = {}
     with open(gold_path, encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
@@ -63,7 +77,8 @@ def evaluate(store, job_id, gold_path, *, physician=False):
         raise ValueError("EMPTY_GOLD")
     predicted = {}
     extra = 0
-    for row in store.results(job_id):
+    results = store.results(job_id) if snapshot is None else store.results(job_id, snapshot)
+    for row in results:
         key = row["report_id"], row["finding_id"]
         if key not in gold:
             extra += 1
@@ -94,7 +109,7 @@ def evaluate(store, job_id, gold_path, *, physician=False):
     defined = [row["f1"] for row in output.values() if row["f1"] is not None]
     reports = len(widths)
     exact = reports - len(incorrect)
-    return dict(gold_rows=len(gold), missing_rows=overall["missing"], extra_rows=extra,
+    return dict(matched_rows=len(predicted), gold_rows=len(gold), missing_rows=overall["missing"], extra_rows=extra,
                 physician=physician, reports=reports, exact_reports=exact,
                 partial_gold_reports=sum(n < len(output) for n in widths.values()),
                 exact_match=ratio(exact, reports), exact_match_ci95=interval(exact, reports),

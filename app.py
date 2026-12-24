@@ -5,7 +5,8 @@ from contextlib import closing
 from pathlib import Path
 
 import streamlit as st
-from evaluation import evaluate
+from evaluation import evaluate_snapshot
+from evaluation_view import show_evaluation
 from fixtures import synthetic_package
 from knowledge import load_package, publish
 from pipeline import control, create_job, summary
@@ -189,9 +190,13 @@ def render():
         if page == "人工覆核":
             review_queue(store, job)
         elif page == "評估":
-            file = st.file_uploader("標準答案 CSV", type=["csv"])
-            if file and st.button("計算指標"):
-                st.json(uploaded(file, lambda path: evaluate(store, job, path)))
+            st.subheader("標註評估")
+            st.caption("使用任務原始 FINAL 結果，不含人工修訂。CSV 必須包含 report_id、finding_id、label。")
+            file = st.file_uploader("標準答案 CSV", type=["csv"], key=f"gold-{job}")
+            physician = st.checkbox("將預測的 NOT_MENTIONED 視為 NEGATIVE", key=f"mapping-{job}")
+            if st.button("計算指標", disabled=file is None):
+                report = uploaded(file, lambda path: evaluate_snapshot(store, job, path, physician=physician))
+                show_evaluation(report)
         else:
             finding = explore(store, job)
             st.subheader("原始標註匯出")
@@ -213,6 +218,9 @@ try:
     render()
 except (ValueError, OSError, KeyError) as exc:
     messages = {
+        "INVALID_GOLD_COLUMNS": "標準答案需各含一欄 report_id、finding_id 和 label。",
+        "INVALID_GOLD_ROW": "標準答案含空白識別碼、重複鍵或不支援的標籤。",
+        "EMPTY_GOLD": "標準答案沒有可評估的資料列。",
         "ANSWER_COLUMN_MAPPING": "匯入欄位疑似包含答案，請核對來源列鍵與報告欄位。",
         "AMBIGUOUS_INPUT_COLUMNS": "選取的欄名重複或過於相似，請先修正來源檔。",
         "DATASET_ROLE_CONFLICT": "來源檔已登記為其他用途，無法重複匯入。",

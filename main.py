@@ -9,7 +9,7 @@ from pathlib import Path
 
 from cxr_samples import prepare_samples
 from dataset_audit import audit
-from evaluation import evaluate
+from evaluation import evaluate_snapshot
 from fixtures import CASES, synthetic_package
 from knowledge import load_package, publish, retire
 from physician import prepare
@@ -147,7 +147,7 @@ def main():
         case "export":
             value = store.export(args.job, args.path, args.finding)
         case "evaluate":
-            value = evaluate(store, args.job, args.path, physician=args.physician)
+            value = evaluate_snapshot(store, args.job, args.path, physician=args.physician)
         case "demo":
             value = summary(store, demo(args.root, args.count))
         case "mine":
