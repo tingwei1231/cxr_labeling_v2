@@ -1,4 +1,8 @@
 import json
+from pathlib import Path
+from unittest.mock import patch
+
+import validation_rehearsal as flow
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -24,3 +28,55 @@ class Rehearsal(unittest.TestCase):
             self.assertEqual(metrics["exact_match"], 192/512)
             for name, checksum in status["sha256"].items():
                 self.assertEqual(hash_file(root / name), checksum)
+
+    def test_cross_role_copy_stops_before_job(self):
+        rows = [("changed-key", "  FINDINGS:  Synthetic isolation check. ")]
+        with TemporaryDirectory() as parent, patch.object(flow, "inputs", return_value=rows), \
+                patch.object(flow, "run") as run:
+            with self.assertRaisesRegex(ValueError, "CROSS_ROLE_REPORT_OVERLAP"):
+                rehearse(parent)
+            run.assert_not_called()
+            self.assertFalse(list(Path(parent).rglob("rehearsal.json")))
+
+    def test_config_change_stops_before_scoring_batch(self):
+        def change(store, job):
+            profile = original(store, job)
+            if worker.call_count:
+                profile["chunk_size"] += 1
+            return profile
+        original = flow.worker_profile
+        with TemporaryDirectory() as parent, patch.object(flow, "worker_profile", side_effect=change), \
+                patch.object(flow, "run", wraps=flow.run) as worker:
+            with self.assertRaisesRegex(ValueError, "FREEZE_MISMATCH: chunk_size"):
+                rehearse(parent)
+            self.assertEqual(worker.call_count, 1)
+            self.assertFalse(list(Path(parent).rglob("synthetic-gold.csv")))
+            self.assertFalse(list(Path(parent).rglob("rehearsal.json")))
+
+    def test_missing_retries_cannot_pass(self):
+        from inference import request
+
+        def inject(model, text, targets, context):
+            return request(model, text, targets, context) or [
+                dict(finding_id="alpha", label="NOT_MENTIONED")]
+
+        with TemporaryDirectory() as parent, patch("pipeline.request", side_effect=inject):
+            with self.assertRaisesRegex(ValueError, "MODEL_PATH_MISMATCH"):
+                rehearse(parent)
+            self.assertFalse(list(Path(parent).rglob("rehearsal.json")))
+
+    def test_wrong_export_is_detected_after_reopening(self):
+        from openpyxl import load_workbook
+        export = flow.export_differences
+
+        def damage(store, snapshot, report, gold, finding, path):
+            export(store, snapshot, report, gold, finding, path)
+            book = load_workbook(path)
+            book["FP 誤判"]["A2"] = "changed"
+            book.save(path)
+            book.close()
+
+        with TemporaryDirectory() as parent, patch.object(flow, "export_differences", side_effect=damage):
+            with self.assertRaisesRegex(ValueError, "EXCEL_EXCEPTION_MISMATCH"):
+                rehearse(parent)
+            self.assertFalse(list(Path(parent).rglob("rehearsal.json")))
