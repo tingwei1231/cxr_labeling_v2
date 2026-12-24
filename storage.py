@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from core import canonical, digest
+from dataset_audit import block_overlap
 
 REPORT_SCHEMA = pa.schema([(key, pa.string()) for key in ("report_id", "source_key", "text", "content_hash")])
 EVIDENCE = pa.struct([("start", pa.int64()), ("end", pa.int64()), ("section", pa.string()), ("source", pa.string())])
@@ -191,6 +192,7 @@ class Store:
                 db.execute("BEGIN IMMEDIATE")
                 check_source_role(db, source_hash, role)
                 if not db.execute("SELECT 1 FROM datasets WHERE id=?", (dataset_id,)).fetchone():
+                    block_overlap(db, self, manifest, staging)
                     if manifest["shards"]:
                         generation.parent.mkdir(exist_ok=True)
                         Path(staging).rename(generation)
