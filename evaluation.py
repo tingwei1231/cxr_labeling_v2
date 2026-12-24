@@ -20,41 +20,83 @@ def interval(success, total):
     return [max(0, center - half), min(1, center + half)]
 
 
+def metrics(counts, *, pooled=False):
+    """Binary cells are strict. Rates retain all eligible gold and prediction rows."""
+    truth, pred = Counter(), Counter()
+    for (a, b), n in counts.items():
+        truth[a] += n
+        pred[b] += n
+    tp = counts["POSITIVE", "POSITIVE"]
+    tn = counts["NEGATIVE", "NEGATIVE"]
+    pos, neg, called = truth["POSITIVE"], truth["NEGATIVE"], pred["POSITIVE"]
+    total = sum(counts.values())
+    correct = sum(counts[label, label] for label in LABELS)
+    rates = dict(accuracy=(correct, total), precision=(tp, called), recall=(tp, pos),
+                 specificity=(tn, neg), uncertainty_recall=(counts["UNCERTAIN", "UNCERTAIN"],
+                                                            truth["UNCERTAIN"]))
+    result = dict(n=total, correct=correct, TP=tp, TN=tn, FP=counts["NEGATIVE", "POSITIVE"],
+                  FN=counts["POSITIVE", "NEGATIVE"], gold_positive=pos, gold_negative=neg,
+                  gold_uncertain=truth["UNCERTAIN"], predicted_positive=called,
+                  f1=ratio(2*tp, pos + called), missing=pred["MISSING"],
+                  unresolved=pred["UNRESOLVED"], needs_review=pred["NEEDS_REVIEW"],
+                  inference_failed=pred["INFERENCE_FAILED"],
+                  confusion=[dict(gold=a, predicted=b, n=n) for (a, b), n in sorted(counts.items())])
+    for name, (success, denominator) in rates.items():
+        result[name] = ratio(success, denominator)
+        if not pooled:
+            result[name + "_ci95"] = interval(success, denominator)
+    return result
+
+
 def evaluate(store, job_id, gold_path, *, physician=False):
     gold = {}
     with open(gold_path, encoding="utf-8-sig", newline="") as handle:
-        for row in csv.DictReader(handle):
+        reader = csv.DictReader(handle)
+        if any((reader.fieldnames or []).count(k) != 1 for k in ("report_id", "finding_id", "label")):
+            raise ValueError("INVALID_GOLD_COLUMNS")
+        for row in reader:
             key = row["report_id"], row["finding_id"]
-            if key in gold or row["label"] not in LABELS:
+            if not all(v and v.strip() for v in key) or key in gold or row["label"] not in LABELS:
                 raise ValueError("INVALID_GOLD_ROW")
             gold[key] = row["label"]
     if not gold:
         raise ValueError("EMPTY_GOLD")
     predicted = {}
+    extra = 0
     for row in store.results(job_id):
         key = row["report_id"], row["finding_id"]
-        if key in gold:
-            if key in predicted:
-                raise ValueError("DUPLICATE_PREDICTION")
-            predicted[key] = row["label"] or row["decision_status"]
-            if physician and predicted[key] == "NOT_MENTIONED":
-                predicted[key] = "NEGATIVE"
+        if key not in gold:
+            extra += 1
+            continue
+        if key in predicted:
+            raise ValueError("DUPLICATE_PREDICTION")
+        if row.get("reason_code") == "MODEL_RETRY_EXHAUSTED":
+            value = "INFERENCE_FAILED"
+        else:
+            value = row["label"] or row["decision_status"]
+        if physician and value == "NOT_MENTIONED":
+            value = "NEGATIVE"
+        predicted[key] = value
     matrices = defaultdict(Counter)
+    widths = Counter()
+    incorrect = set()
     for (report, finding), label in gold.items():
-        matrices[finding][label, predicted.get((report, finding), "MISSING")] += 1
-    output = {}
-    for finding, counts in matrices.items():
-        tp = counts["POSITIVE", "POSITIVE"]
-        actual_pos = sum(n for (truth, _), n in counts.items() if truth == "POSITIVE")
-        predicted_pos = sum(n for (_, pred), n in counts.items() if pred == "POSITIVE")
-        actual_neg = sum(n for (truth, _), n in counts.items() if truth == "NEGATIVE")
-        tn = counts["NEGATIVE", "NEGATIVE"]
-        actual_uncertain = sum(n for (truth, _), n in counts.items() if truth == "UNCERTAIN")
-        output[finding] = dict(n=sum(counts.values()), precision=ratio(tp, predicted_pos),
-                               recall=ratio(tp, actual_pos), specificity=ratio(tn, actual_neg),
-                               recall_ci95=interval(tp, actual_pos), f1=ratio(2 * tp, actual_pos + predicted_pos),
-                               uncertainty_recall=ratio(counts["UNCERTAIN", "UNCERTAIN"], actual_uncertain),
-                               confusion=[dict(gold=a, predicted=b, n=n) for (a, b), n in sorted(counts.items())])
+        value = predicted.get((report, finding), "MISSING")
+        matrices[finding][label, value] += 1
+        widths[report] += 1
+        if label != value:
+            incorrect.add(report)
+    pooled = Counter()
+    for counts in matrices.values():
+        pooled.update(counts)
+    overall = metrics(pooled, pooled=True)
+    output = {name: metrics(counts) for name, counts in sorted(matrices.items())}
     defined = [row["f1"] for row in output.values() if row["f1"] is not None]
-    return dict(gold_rows=len(gold), missing_rows=len(gold) - len(predicted),
-                macro_f1=ratio(sum(defined), len(defined)), findings=output)
+    reports = len(widths)
+    exact = reports - len(incorrect)
+    return dict(gold_rows=len(gold), missing_rows=overall["missing"], extra_rows=extra,
+                physician=physician, reports=reports, exact_reports=exact,
+                partial_gold_reports=sum(n < len(output) for n in widths.values()),
+                exact_match=ratio(exact, reports), exact_match_ci95=interval(exact, reports),
+                micro_f1=overall["f1"], macro_f1=ratio(sum(defined), len(defined)),
+                macro_findings=len(defined), overall=overall, findings=output)
