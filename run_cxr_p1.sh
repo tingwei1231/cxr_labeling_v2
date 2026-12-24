@@ -16,6 +16,11 @@ elif [[ $# == 1 && ( $1 == --retry-ab || $1 == --retry-abc || $1 == --retry-bd |
     levels=(32)
     mode=("$1")
     .venv/bin/python cxr_concurrency.py --prepare-full "$root"
+elif [[ $# == 1 && $1 == --gb10-full ]]; then
+    root=$(mktemp -d work/cxr-benchmark/gb10-XXXXXXXX)
+    levels=(16 32 64)
+    runner=cxr_gb10.py
+    .venv/bin/python cxr_concurrency.py --prepare-full "$root"
 elif [[ $# == 1 && $1 == --p4-full ]]; then
     root=$(mktemp -d work/cxr-benchmark/p4-full-XXXXXXXX)
     levels=(16 32)
@@ -60,7 +65,7 @@ CHECK
         fi
     done
 else
-    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
+    echo "Usage: bash run_cxr_p1.sh [--resume-4 p1-RUNID | --full | --p4 | --p4-full | --gb10-full | --retry-ab | --retry-abc | --retry-bd | --retry-de | --retry-dh | --mask-pilot | --cue-pilot]"
     exit 2
 fi
 echo "$root"

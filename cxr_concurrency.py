@@ -125,8 +125,9 @@ def history_metrics(rows, traces, recovery, audits=None):
     return counts
 
 
-def group(root, level, simulate=False, full=False, p4=False, *, arm=None):
-    clients = 32 if p4 else 16
+def group(root, level, simulate=False, full=False, p4=False, *, arm=None, clients=None):
+    if clients is None:
+        clients = 32 if p4 else 16
     reference = 16 if p4 else 1
     data = reports()
     indices = range(len(data)) if full else random.Random(42).sample(range(len(data)), 64)
