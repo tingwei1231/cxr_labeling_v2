@@ -212,4 +212,10 @@ def render():
 try:
     render()
 except (ValueError, OSError, KeyError) as exc:
-    st.error(f"操作未完成（{type(exc).__name__}）。請核對欄位、檔案格式與任務狀態。")
+    messages = {
+        "ANSWER_COLUMN_MAPPING": "匯入欄位疑似包含答案，請核對來源列鍵與報告欄位。",
+        "AMBIGUOUS_INPUT_COLUMNS": "選取的欄名重複或過於相似，請先修正來源檔。",
+        "DATASET_ROLE_CONFLICT": "來源檔已登記為其他用途，無法重複匯入。",
+        "CROSS_ROLE_REPORT_OVERLAP": "報告與保留集重疊，已拒絕整批匯入。",
+    }
+    st.error(messages.get(str(exc), f"操作未完成（{type(exc).__name__}）。請核對欄位、檔案格式與任務狀態。"))

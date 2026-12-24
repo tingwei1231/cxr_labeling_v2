@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from cxr_samples import prepare_samples
+from dataset_audit import audit
 from evaluation import evaluate
 from fixtures import CASES, synthetic_package
 from knowledge import load_package, publish, retire
@@ -60,6 +61,7 @@ def main():
     samples.add_argument("draft", type=Path)
     physician = commands.add_parser("prepare-physician")
     physician.add_argument("path", type=Path)
+    commands.add_parser("audit-datasets", help="Report aggregate duplicate and mapping risks")
     importer = commands.add_parser("import")
     importer.add_argument("path")
     importer.add_argument("--key", default="source_key")
@@ -100,6 +102,8 @@ def main():
             value = prepare_samples(store, args.reports, args.draft)
         case "prepare-physician":
             value = prepare(store, args.path)
+        case "audit-datasets":
+            value = audit(store)
         case "import":
             value = store.import_data(args.path, args.key, args.text, role=args.role)
         case "publish":

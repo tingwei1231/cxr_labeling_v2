@@ -75,3 +75,18 @@ class Audit(unittest.TestCase):
             outcomes = list(workers.map(register, ["holdout", "development"]))
         self.assertCountEqual(outcomes, ["registered", "CROSS_ROLE_REPORT_OVERLAP"])
         self.assertEqual(len(list(self.store.root.rglob("*.parquet"))), 1)
+
+    def test_cli_aggregate_report(self):
+        from pathlib import Path
+        import subprocess
+        import sys
+        self.add("a,TOPsecret\nb,topsecret\n")
+        self.add("c,Distinct\n", "holdout")
+        output = subprocess.check_output(
+            [sys.executable, "-B", str(Path(__file__).resolve().parents[1] / "main.py"),
+             "--root", str(self.store.root), "audit-datasets"], text=True)
+        result = json.loads(output)
+        self.assertNotIn("topsecret", output.lower())
+        self.assertEqual(result["reports"], 3)
+        self.assertEqual(result["status"], "REVIEW")
+        self.assertEqual(result["normalized"]["cross_role_groups"], 0)
