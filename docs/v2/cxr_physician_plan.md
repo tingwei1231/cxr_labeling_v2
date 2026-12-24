@@ -102,3 +102,29 @@
 執行 `.venv/bin/python -B cxr_enhance.py`。只使用 binary-ioux69tv 的二元預測，核對醫師來源版本、報告次序與先前基線統計，不呼叫模型。輸出 work/physician/enhance-* 的 review.xlsx 與 analysis.json。評估階段依序為 binary（原預測）、angle（加入肋膈角規則）、angle_nipple（再加乳頭影條件）。條件函數只接收文字，行號、醫師答案和 Other 均不作推論特徵。
 
 積液模擬僅接受獨立且明確的指定肋膈角消失句型，排除另有積液詞、複數角度敘述及部分歷史或相反線索。結節模擬只接受指定下胸部結節樣陰影連結乳頭影的完整句型，若另有 mass 或 nodule 類詞即不覆寫。分句及詞表無法涵蓋所有上下文。報告層級的無異常欄不隨其他欄自動重算。無異常對照中的 Other 僅供事後分析。問題清單限此批次。工作簿列號為醫師版 reports 原始列，差異方向相對醫師答案。規則依同批次觀察設計，僅為開發集模擬；不改動正式 worker、原始標註或凍結預測。
+
+## P1.18–P1.21 開發集離線覆核
+
+僅在本機使用既有 100 份 REPORT 與凍結二元預測。輸入順序與預測檔均核對 SHA-256。
+不讀醫師答案，不呼叫模型，不寫入正式 worker。下列指令各自建立新目錄。
+
+```bash
+.venv/bin/python -B cxr_pipeline.py
+.venv/bin/python -B cxr_pipeline.py --simulate angle-v1 --simulate nipple-v1 --simulate normal-v1
+```
+
+預設停用所有補正。可單獨指定肋膈角、乳頭影、無異常候選規則。移除對應參數即可停用。
+修改規則語意時須更新版本名稱，保留原始版本的程式與輸出供比對。audit.json 保存程式雜湊、
+原始與輸出預測、候選值、是否套用及原因。角度與乳頭影位置按 casefold 後合併空白的文字計算，
+起點從 0 開始、終點不含。無異常以詞彙類別記錄。詞彙篩選可能過度觸發，未命中不代表正確。
+
+queue.xlsx 只列待覆核項。序號對應本批輸入順序，從 1 開始。優先查看 model_conflict。
+保留批次頁與原欄位，確認或修改完整 16 欄並填寫確認理由，勿填個資。留空理由會略過該筆修改。
+將下列 DIR 換成含 audit.json 與填妥 queue.xlsx 的同一輸出目錄。
+
+```bash
+.venv/bin/python -B cxr_pipeline.py --ingest DIR
+```
+
+結果另存於子目錄。已覆核值見 final，修正與理由見 revisions，未完成案件繼續使用新佇列。
+此流程只建立本機覆核紀錄，不回寫原始標註。醫師確認規則後再啟動獨立驗證。

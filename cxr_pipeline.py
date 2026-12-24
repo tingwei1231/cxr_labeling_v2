@@ -76,6 +76,17 @@ def process(text, raw, simulate=()):
                 status="pending" if reasons else "unflagged", revisions=[])
 
 
+def revise(record, edits, note):
+    """Return a new audit record. Missing predictions require a complete review."""
+    if record["status"] != "pending" or not isinstance(edits, dict) or not note.strip():
+        raise ValueError("Expected pending review and rationale")
+    final = {**(record["output"] or {}), **edits}
+    if not valid(final) or "missing_report" in record["reasons"]:
+        raise ValueError("Incomplete review")
+    return dict(record, status="reviewed", final=final,
+                revisions=[*record["revisions"], dict(edits=edits.copy(), note=note)])
+
+
 def export(records, metadata, base):
     dest = Path(mkdtemp(prefix="pipeline-", dir=base))
     (dest / "audit.json").write_text(json.dumps(dict(metadata=metadata, records=records),
@@ -96,3 +107,58 @@ def export(records, metadata, base):
     book["批次"].sheet_state = "hidden"
     book.save(dest / "queue.xlsx")
     print(dest, dict(Counter(r["status"] for r in records)))
+
+
+def ingest(directory):
+    data = json.loads((directory / "audit.json").read_text())
+    records = data["records"]
+    book = load_workbook(directory / "queue.xlsx", read_only=True)
+    if book["批次"]["A1"].value != hash_file(directory / "audit.json"):
+        raise ValueError("Review batch mismatch")
+    rows = iter(book["待覆核"].values)
+    if next(rows) != ("批次序號", "覆核原因", *KEYS, "確認理由"):
+        raise ValueError("Unexpected columns")
+    pending = {i for i, r in enumerate(records, 1) if r["status"] == "pending"}
+    for i, reasons, *values, note in rows:
+        if type(i) is not int or i not in pending or reasons != "\n".join(records[i-1]["reasons"]):
+            raise ValueError("Review row mismatch")
+        pending.remove(i)
+        if note is not None:
+            if not isinstance(note, str) or note.startswith("="):
+                raise ValueError("Expected plain text rationale")
+            submitted = dict(zip(KEYS, values, strict=True))
+            if not valid(submitted):
+                raise ValueError("Expected complete binary review")
+            before = records[i-1]["output"] or {}
+            changes = {k: v for k, v in submitted.items() if before.get(k) != v}
+            records[i-1] = revise(records[i-1], changes, note)
+    book.close()
+    if pending:
+        raise ValueError("Missing review rows")
+    export(records, data["metadata"], directory)
+
+
+def run(simulate):
+    texts = inputs()
+    payload = (SOURCE / "predictions.json").read_bytes()
+    if (hashlib.sha256(json.dumps(texts).encode()).hexdigest() != TEXTS
+            or hashlib.sha256(payload).hexdigest() != FROZEN):
+        raise ValueError("Unrecognized development snapshot")
+    raw = json.loads(payload)["binary"]
+    records = [process(t, r, simulate) for t, r in zip(texts, raw, strict=True)]
+    versions = {p: hash_file(Path(__file__).with_name(p)) for p in
+                ("cxr_pipeline.py", "cxr_normal.py", "cxr_enhance.py", "cxr_trial.py", "cxr_backtest.py")}
+    export(records, dict(simulate=sorted(set(simulate)), texts=TEXTS, predictions=FROZEN,
+                         versions=versions), BASE)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--simulate", action="append", choices=RULES.values(), default=[])
+    group.add_argument("--ingest", type=Path)
+    args = parser.parse_args()
+    if args.ingest:
+        ingest(args.ingest)
+    else:
+        run(args.simulate)
