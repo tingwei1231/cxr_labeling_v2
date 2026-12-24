@@ -9,6 +9,7 @@ from evaluation import evaluate
 from fixtures import synthetic_package
 from knowledge import load_package, publish
 from pipeline import control, create_job, summary
+from result_view import explore
 from rule_mining import mine
 from storage import Store
 
@@ -144,11 +145,7 @@ def render():
             if file and st.button("計算指標"):
                 st.json(uploaded(file, lambda path: evaluate(store, job, path)))
         else:
-            finding = st.text_input("病徵 ID 篩選").strip() or None
-            rows, counts = store.query(job, finding)
-            st.dataframe(rows)
-            with st.expander("病徵標籤分布"):
-                st.dataframe(counts)
+            finding = explore(store, job)
             suffix = st.radio("匯出格式", ["csv", "parquet", "xlsx"], horizontal=True)
             if st.button("建立匯出快照"):
                 folder = store.root / "exports"
