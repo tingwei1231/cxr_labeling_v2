@@ -64,6 +64,8 @@ def rejection_reason(text, reply, key):
         return "invalid_type"
     if value == "":
         return None
+    if not value.strip():
+        return "blank_quote"
     cue, separator, quote = value.partition("|")
     if not separator:
         return "missing_separator"
