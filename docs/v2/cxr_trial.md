@@ -258,3 +258,15 @@ GPU 使用率峰值 96%，系統最低可用記憶體 9,349 MiB。這是短時�
 建議以 64 作為下一階段合成批次測試設定。正式 worker 維持原值。
 覆核佇列應獨立識別 MODEL_RETRY_EXHAUSTED，並針對上述三列做回歸測試。
 一致率只描述重複性，醫師覆核與獨立資料驗證仍待完成。
+
+### P1.22.6 合成報告推論失敗覆核
+
+cxr_concurrency.group 在 full 且非模擬時另存每輪的 1-review.json，計時區間不含覆核整理。
+states 以合成檔列號及病徵索引。RULE_NEGATIVE 是規則陰性，CANDIDATE_NEGATIVE 仍待確認。
+NO_CURRENT_EVIDENCE 表示未擷取到當前證據，可能未提及或只有病史，不應推定陰性。
+INFERENCE_FAILED 以 MODEL_RETRY_EXHAUSTED 為準，獨立列入 failures，附各次拒絕原因。
+空字串屬合法無引用回覆，純空白字串或只有空白引文的回覆視為 blank_quote。保留原有重試上限。
+
+重播 gb10-05D7opyi 三輪並核對耗盡數 2、2、13。依合成列號及病徵去重為 13 欄、3 份報告。
+本機一次性彙整檔位於該批次下的 failure-review-r898u0iz/review.xlsx。後續自動輸出為逐輪 JSON。
+此處理限合成回測，未修改正式 worker 或醫師二元資料。

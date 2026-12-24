@@ -42,3 +42,22 @@ class Failures(unittest.TestCase):
             if i == 127:
                 self.assertEqual([e["reason"] for e in events],
                                  ["quote_not_found"] * 11 + ["blank_quote"] * 11)
+
+    def test_review_states_and_trace(self):
+        from cxr_failure_review import review
+        item = (2, "No pneumonia. Clear.")
+
+        def send(text, keys):
+            return dict.fromkeys(keys, "") | {"edema": "possible| ", "mass": "absent|Clear"}
+
+        events = []
+        _, fields, _, _ = process(item, send, events)
+        result = review([item], {"2": fields}, {"2": events})
+        states = result["states"]["2"]
+        self.assertEqual(states["pneumonia"], "RULE_NEGATIVE")
+        self.assertEqual(states["edema"], "INFERENCE_FAILED")
+        self.assertEqual(states["mass"], "CANDIDATE_NEGATIVE")
+        self.assertEqual(states["nodule"], "NO_CURRENT_EVIDENCE")
+        failure, = result["failures"]
+        self.assertEqual(failure["attempts"], events)
+        self.assertIsNone(fields["edema"][0])

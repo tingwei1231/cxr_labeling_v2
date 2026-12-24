@@ -15,6 +15,7 @@ from urllib.request import ProxyHandler, build_opener
 
 from cxr_benchmark import OUT, NoRedirect, candidates, local, reports, trial
 
+from cxr_failure_review import review as failure_review
 from cxr_integrated import audit_counts, integrate
 
 LEVELS = (1, 2, 4, 8, 16)
@@ -178,6 +179,11 @@ def group(root, level, simulate=False, full=False, p4=False, *, arm=None, client
             rows = {str(i): r for i, r, _, _ in results}
             save(dest / f"{run}.json", rows)
             save(dest / f"{run}-rejections.json", {i: v for i, v in traces.items() if v})
+            if full and not simulate:
+                review = failure_review(items, rows, {str(i): events for i, events in traces.items()})
+                if len(review["failures"]) != stats["exhausted"]:
+                    raise ValueError("Retry count mismatch")
+                save(dest / f"{run}-review.json", review)
             base = json.loads((root / ("v5.json" if full else f"{reference}/1.json")).read_text())
             diff = compare(base, rows)
             save(dest / f"{run}-diff.json", diff)
