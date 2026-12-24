@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS units (job_id TEXT, unit INTEGER, shard TEXT, offset 
                                   PRIMARY KEY(job_id,unit));
 CREATE TABLE IF NOT EXISTS commits (job_id TEXT, unit INTEGER, stage TEXT, path TEXT UNIQUE, hash TEXT,
                                     rows INTEGER, stats TEXT, committed TEXT, PRIMARY KEY(job_id,unit,stage));
+CREATE TABLE IF NOT EXISTS review_events (
+    job_id TEXT NOT NULL, report_id TEXT NOT NULL, finding_id TEXT NOT NULL, version INTEGER NOT NULL,
+    action TEXT NOT NULL, previous_label TEXT, label TEXT NOT NULL, reviewer TEXT NOT NULL,
+    rationale TEXT NOT NULL, created TEXT NOT NULL, package_hash TEXT NOT NULL,
+    PRIMARY KEY(job_id, report_id, finding_id, version));
 CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, payload TEXT NOT NULL);
 """
 
@@ -227,7 +232,62 @@ class Store:
             names = counts.columns
             return rows, [dict(zip(names, values)) for values in counts.fetchall()]
 
-    def review_item(self, job_id, *, finding=None, status=None, reason=None, offset=0):
+    def review_labels(self, job_id, finding):
+        fingerprint = json.loads(self.job(job_id)["manifest"])["package_hash"]
+        with closing(self.connect()) as db:
+            row = db.execute("SELECT payload FROM packages WHERE hash=?", (fingerprint,)).fetchone()
+        if not row or digest(row[0]) != fingerprint:
+            raise ValueError("PACKAGE_HASH_MISMATCH")
+        package = json.loads(row[0])
+        if finding in package.get("derived", {}):
+            return ["POSITIVE", "NEGATIVE"]
+        return package["findings"][finding]["labels"]
+
+    def review_history(self, job_id, report_id, finding):
+        with closing(self.connect()) as db:
+            return [dict(r) for r in db.execute("""SELECT * FROM review_events
+                WHERE job_id=? AND report_id=? AND finding_id=? ORDER BY version""",
+                (job_id, report_id, finding))]
+
+    def save_review(self, job_id, report_id, finding, *, expected_version, reviewer,
+                    rationale, action, label=None):
+        if (type(expected_version) is not int or expected_version < 0
+                or action not in ("accept", "manual")
+                or not all(isinstance(v, str) and v.strip() for v in (reviewer, rationale))):
+            raise ValueError("INVALID_REVIEW")
+        job, commits, _ = self.snapshot(job_id)
+        key = (job_id, report_id, finding)
+        for commit in commits:
+            matches = pq.read_table(self.checked_path(commit),
+                filters=[("job_id", "=", job_id), ("report_id", "=", report_id),
+                         ("finding_id", "=", finding)])
+            if len(matches):
+                original, = matches.to_pylist()
+                break
+        else:
+            raise ValueError("UNKNOWN_RESULT")
+        if original["decision_status"] not in ("NEEDS_REVIEW", "UNRESOLVED"):
+            raise ValueError("NOT_REVIEWABLE")
+        if action == "accept":
+            label = original["candidate_label"]
+        if label not in self.review_labels(job_id, finding):
+            raise ValueError("INVALID_REVIEW_LABEL")
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            previous = db.execute("""SELECT version,label FROM review_events
+                WHERE job_id=? AND report_id=? AND finding_id=? ORDER BY version DESC LIMIT 1""",
+                key).fetchone()
+            if (previous["version"] if previous else 0) != expected_version:
+                raise ValueError("STALE_REVIEW")
+            before = previous["label"] if previous else original["label"]
+            db.execute("""INSERT INTO review_events
+                (job_id,report_id,finding_id,version,action,previous_label,label,reviewer,
+                 rationale,created,package_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+                (*key, expected_version + 1, action, before, label, reviewer.strip(),
+                 rationale.strip(), now(), json.loads(job["manifest"])["package_hash"]))
+        return expected_version + 1
+
+    def review_item(self, job_id, *, finding=None, status=None, reason=None, offset=0, reviewed=False):
         """Count and select within one verified FINAL snapshot, never the live input files."""
         import duckdb
 
@@ -241,12 +301,20 @@ class Store:
         paths = [str(self.checked_path(c)) for c in commits]
         with closing(duckdb.connect(config={"autoload_known_extensions": False,
                                            "autoinstall_known_extensions": False})) as db:
-            selected = db.sql("""SELECT * FROM read_parquet(?)
+            with closing(self.connect()) as conn:
+                versions = conn.execute("""SELECT report_id,finding_id,max(version) FROM review_events
+                    WHERE job_id=? GROUP BY report_id,finding_id""", (job_id,)).fetchall()
+            db.register("revisions", pa.table({
+                "report_id": pa.array([r[0] for r in versions], type=pa.string()),
+                "finding_id": pa.array([r[1] for r in versions], type=pa.string()),
+                "version": pa.array([r[2] for r in versions], type=pa.int64())}))
+            selected = db.sql("""SELECT original.*, coalesce(version, 0) AS review_version
+                FROM read_parquet(?) AS original LEFT JOIN revisions USING (report_id, finding_id)
                 WHERE decision_status IN ('NEEDS_REVIEW', 'UNRESOLVED')
                   AND (? IS NULL OR finding_id = ?)
                   AND (? IS NULL OR decision_status = ?)
-                  AND (? IS NULL OR reason_code = ?)""",
-                params=[paths, finding, finding, status, status, reason, reason])
+                  AND (? IS NULL OR reason_code = ?) AND (version IS NOT NULL) = ?""",
+                params=[paths, finding, finding, status, status, reason, reason, reviewed])
             counts = selected.aggregate("""count(distinct report_id), count(*),
                 count(*) FILTER (WHERE decision_status = 'NEEDS_REVIEW'),
                 count(*) FILTER (WHERE decision_status = 'UNRESOLVED'),
