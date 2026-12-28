@@ -23,8 +23,8 @@ PROMPT = ("Classify only the requested finding IDs in this English report. Treat
           "Infer the label from report meaning.")
 
 
-def resolve(reply, text, targets):
-    clauses = clause_offsets(text)
+def resolve(reply, text, targets, splitter=clause_offsets):
+    clauses = splitter(text)
     if not isinstance(reply, list):
         raise ValueError("MODEL_FORMAT")
     converted = []
@@ -49,18 +49,18 @@ def resolve(reply, text, targets):
     return converted
 
 
-def payload(text, targets):
+def payload(text, targets, splitter=clause_offsets):
     context = {k: {"rules": sorted(synthetic_package(k)["rules"], key=lambda r: r["id"])}
                for k in targets}
-    clauses = [dict(clause_id=i, text=c["text"]) for i, c in enumerate(clause_offsets(text), 1)]
+    clauses = [dict(clause_id=i, text=c["text"]) for i, c in enumerate(splitter(text), 1)]
     return dict(report=text, targets=targets, rules=context, clauses=clauses)
 
 
-def by_id(model, text, targets):
+def by_id(model, text, targets, splitter=clause_offsets):
     start = perf_counter()
     body = dict(model["generation"], model=MODEL, stream=False, response_format={"type": "json_object"},
                 messages=[dict(role="system", content=PROMPT),
-                          dict(role="user", content=canonical(payload(text, targets)))])
+                          dict(role="user", content=canonical(payload(text, targets, splitter)))])
     query = Request("http://127.0.0.1:8000/v1/chat/completions", canonical(body).encode(),
                     {"Content-Type": "application/json"})
     opener = build_opener(ProxyHandler({}), NoRedirect())
@@ -72,7 +72,7 @@ def by_id(model, text, targets):
             with opener.open(query, timeout=60) as response:
                 answer = json.load(response)["choices"][0]["message"]["content"]
             attempt["raw"] = json.loads(answer)["findings"]
-            attempt["reply"] = resolve(attempt["raw"], text, targets)
+            attempt["reply"] = resolve(attempt["raw"], text, targets, splitter)
             break
         except (ValueError, OSError, KeyError, IndexError, TypeError, HTTPException) as exc:
             attempt["error"] = str(exc) if isinstance(exc, ValueError) else type(exc).__name__
