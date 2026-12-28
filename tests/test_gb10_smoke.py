@@ -42,6 +42,11 @@ class Smoke(unittest.TestCase):
                 payload = json.loads(requests[0]["messages"][1]["content"])
                 self.assertEqual(payload["report"], "Findings: Alpha detected.")
                 self.assertEqual(set(payload), {"report", "targets", "rules"})
+                self.assertEqual(smoke(server.server_port, clause_offsets=True)["status"], "PASS")
+                enhanced = json.loads(requests[-1]["messages"][1]["content"])
+                self.assertEqual(enhanced.pop("clauses"), [
+                    dict(start=10, end=24, text="Alpha detected")])
+                self.assertEqual(enhanced, payload)
                 findings = []
                 result = smoke(server.server_port)
                 self.assertEqual(result["status"], "FAIL")
@@ -49,3 +54,12 @@ class Smoke(unittest.TestCase):
             finally:
                 server.shutdown()
                 thread.join()
+
+    def test_offsets_include_all_clauses_without_labels(self):
+        from inference import clause_offsets
+        report = "History:  舊資料.\nFindings:   No beta!  Alpha detected .\nImpression: Stable."
+        spans = clause_offsets(report)
+        self.assertEqual([s["text"] for s in spans], ["舊資料", "No beta", "Alpha detected", "Stable"])
+        for span in spans:
+            self.assertEqual(set(span), {"start", "end", "text"})
+            self.assertEqual(report[span["start"]:span["end"]], span["text"])

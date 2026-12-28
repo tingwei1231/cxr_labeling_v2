@@ -1,4 +1,5 @@
 """Exercise the local Gemma endpoint through a new synthetic-only job."""
+import argparse
 import json
 from contextlib import closing
 from http.client import HTTPException
@@ -14,7 +15,7 @@ from validation_rehearsal import register
 MODEL = "gemma-4-26b-a4b-it"
 
 
-def smoke(port=8000):
+def smoke(port=8000, clause_offsets=False):
     try:
         fetch("127.0.0.1", port, "/health")
         models = json.loads(fetch("127.0.0.1", port, "/v1/models"))["data"]
@@ -29,6 +30,8 @@ def smoke(port=8000):
                  quantization="unverified", max_report_chars=3000,
                  generation=dict(temperature=0, max_tokens=256,
                                  chat_template_kwargs={"enable_thinking": False}))
+    if clause_offsets:
+        model["clause_offsets"] = True
     with TemporaryDirectory(prefix="gb10-synthetic-") as directory:
         store = Store(directory)
         batch = register(store, "smoke", [("1", "Findings: No alpha."),
@@ -51,6 +54,10 @@ def smoke(port=8000):
 
 
 if __name__ == "__main__":
-    result = smoke()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--clause-offsets", action="store_true")
+    args = parser.parse_args()
+    result = smoke(clause_offsets=args.clause_offsets)
+    result["clause_offsets"] = args.clause_offsets
     print(json.dumps(result))
     raise SystemExit(0 if result["status"] == "PASS" else 1)

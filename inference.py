@@ -36,12 +36,32 @@ def validate_model(settings):
         raise ValueError("invalid report limit")
 
 
+def clause_offsets(report):
+    """Enumerate every clause using the same boundaries as evidence validation."""
+    clauses = []
+    for _, start, end in sections(report):
+        for match in re.finditer(r"[^.!?\n]+", report[start:end]):
+            raw = match[0]
+            text = raw.strip()
+            if text:
+                offset = start + match.start() + len(raw) - len(raw.lstrip())
+                clauses.append(dict(start=offset, end=offset + len(text), text=text))
+    return clauses
+
+
 def request(settings, report, targets, context):
     if settings["adapter"] == "fixed":
         return settings.get("replies", {}).get(report, [])
     body = dict(settings.get("generation", {}))
-    body.update(model=settings["model"], messages=[{"role": "system", "content": PROMPT},
-                {"role": "user", "content": canonical(dict(report=report, targets=targets, rules=context))}],
+    prompt = PROMPT
+    payload = dict(report=report, targets=targets, rules=context)
+    if settings.get("clause_offsets") is True:
+        payload["clauses"] = clause_offsets(report)
+        prompt += (" Return one entry per target. Use the exact target as finding_id, never a rule id."
+                   " Rules are examples, not exhaustive. Infer the label from report meaning."
+                   " Copy start and end from the supporting clause.")
+    body.update(model=settings["model"], messages=[{"role": "system", "content": prompt},
+                {"role": "user", "content": canonical(payload)}],
                 stream=False, response_format={"type": "json_object"})
     opener = build_opener(ProxyHandler({}), NoRedirect())
     query = Request(settings["endpoint"], canonical(body).encode("utf-8"),

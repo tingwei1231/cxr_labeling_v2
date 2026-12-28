@@ -90,3 +90,17 @@ Web UI 各功能或正式臨床驗證授權。
 一份走規則，另一份要求模型傳回 Alpha detected 的陽性證據與正確字元範圍。
 兩份完成且一次模型請求即通過證據檢查才算 PASS。失敗時不放寬驗收條件。
 只印出狀態及計數。模型與 tokenizer revision、量化設定未核實，結果僅供流程驗收。
+
+### P1.24.14b GB10 合成證據位置對照
+
+    .venv/bin/python -B gb10_smoke.py
+    .venv/bin/python -B gb10_smoke.py --clause-offsets
+
+2026-12-28 實機驗收，原設定兩次回覆均缺少必要目標，基線 FAIL。
+第二條命令額外要求依 targets 回答，由 REPORT 自動列出全部子句與字元位置，
+無標籤或答案。相同合成案例連續三輪 PASS，每輪兩份報告、一次模型請求、
+一筆證據通過、零失敗。未修改 validate_reply 判定，不能據此推估臨床效能。
+
+clause_offsets 預設關閉。增加的文字會占用上下文，長報告尚未驗收。
+模型設定雜湊涵蓋此選項，附加提示詞由 inference.py 的來源雜湊追蹤。
+本次修改會使舊快照顯示來源差異。保留原快照，後續定版需重啟 worker 並重新凍結。
