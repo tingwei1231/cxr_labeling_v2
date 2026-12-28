@@ -118,3 +118,19 @@ AppTest 從空白暫存工作區開始，透過介面發布合成規則、上傳
 cxr_physician_plan.md 的 P1.24.8。清單格式異常會另計一項阻塞並在表格上方說明。
 僅在快照內容雜湊、格式、種類與本機 adapter 相符時顯示凍結版本。
 快照核對未比對目前執行環境。此頁不提供核准或啟動功能，正式驗證保持 BLOCKED。
+
+## P1.24.11 模型與執行環境比對（2026-12-28）
+
+於「驗證準備度」選擇開發任務和 worker 快照，切換選項或重新檢查時比對。
+有已核對的正式快照時預選該版本，否則手動選取。合成任務也可用於開發測試。
+命令列可在既有工作區使用
+`.venv/bin/python -B validation_drift.py --root work JOB_ID FREEZE_ID`。
+
+- MATCH 代表目前程序建立的 worker_profile 與所選快照一致，退出碼 0。
+- DRIFT 列出差異欄名。model_sha256 涵蓋完整模型設定，generation 顯示已記錄的數值參數，
+  model_revisions 涵蓋模型與 tokenizer 等宣告版本。sources 與 dependencies 列出快照追蹤的程式及套件。
+- INVALID 表示無法核對，例如快照內容損壞、Prompt 或規則索引不符。DRIFT、INVALID 退出碼均為 1。
+
+只讀取比對所需的任務、規則、版本和快照資訊，不啟動推論或讀取報告分片。
+結果限於執行比對的程序與磁碟檔案。更換程式後應重啟程序再比對。
+無法證明遠端 worker 環境、模型伺服器載入的實際權重或授權狀態。正式驗證仍為 BLOCKED。

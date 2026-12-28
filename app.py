@@ -13,7 +13,8 @@ from result_view import explore, review_queue
 from review_export import build as review_stats, export_review
 from rule_mining import mine
 from storage import Store, development_datasets
-from validation_preflight import FIELDS, inspect_readiness, inventory
+from validation_preflight import FIELDS, inspect_readiness, inventory, fingerprint
+from validation_drift import compare
 
 st.set_page_config(page_title="Clinical Labeling V2", layout="wide")
 store = Store(os.environ.get("CLINICAL_WORK", "work"))
@@ -121,6 +122,32 @@ def review_reports(job, finding):
                "沒有比較基準的覆核列為新增判定。— 表示分母為零。")
 
 
+def environment_check(preferred):
+    st.markdown("**模型與執行環境比對**")
+    st.caption("比對開發任務與本機 worker 快照。只檢查設定與本機版本，不連線驗證模型權重，"
+               "比對結果不改變正式核准狀態。")
+    with closing(store.connect()) as db:
+        jobs = [row[0] for row in db.execute("SELECT id FROM jobs ORDER BY created DESC")]
+    choices = sorted(p.stem for p in (store.root / "validation-freezes").glob("*.json")
+                     if fingerprint(p.stem))
+    if not jobs or not choices:
+        st.info("需要開發任務及凍結快照才能比對。")
+        return
+    job = st.selectbox("開發任務", jobs)
+    identity = st.selectbox("比對快照", choices,
+                            index=choices.index(preferred) if preferred in choices else None,
+                            placeholder="選擇要比對的快照")
+    if identity:
+        check = compare(store, job, identity)
+        if check["status"] == "MATCH":
+            st.success("任務設定與目前執行環境符合所選快照。")
+        elif check["status"] == "DRIFT":
+            st.warning("與快照不符的欄位")
+            st.code("\n".join(check["changes"]), language=None)
+        else:
+            st.warning(check["reason"])
+
+
 def readiness_page():
     st.subheader("正式驗證準備度")
     st.button("重新檢查")
@@ -153,6 +180,8 @@ def readiness_page():
         st.code(result["freeze_id"], language=None)
     else:
         st.caption("尚無可核對的正式快照。")
+
+    environment_check(result["freeze_id"])
 
     with st.expander("技術佐證清單"):
         st.caption("僅列出可核對的候選版本。下載不會變更正式清單或核准狀態。")

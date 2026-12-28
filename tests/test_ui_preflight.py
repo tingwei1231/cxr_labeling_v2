@@ -40,3 +40,25 @@ class ReadinessUI(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertIn("BLOCKED", app.warning[0].value)
             self.assertIn("非正式用途", app.warning[1].value)
+
+    def test_compare_snapshot_without_authorizing(self):
+        from main import demo
+        from storage import Store
+        from validation_freeze import worker_profile
+
+        with TemporaryDirectory() as directory, patch.dict(os.environ, CLINICAL_WORK=directory):
+            job = demo(directory)
+            profile = worker_profile(Store(directory), job)
+            good = freeze(directory, profile)
+            old = freeze(directory, dict(profile, python="old"))
+            app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"),
+                                    default_timeout=15).run()
+            app.sidebar.radio[0].set_value("驗證準備度").run()
+            app.selectbox[1].set_value(good).run()
+            self.assertFalse(app.exception)
+            self.assertTrue(app.success)
+            self.assertIn("BLOCKED", app.warning[0].value)
+            app.selectbox[1].set_value(old).run()
+            self.assertFalse(app.exception)
+            self.assertFalse(app.success)
+            self.assertEqual(app.code[0].value, "python")
