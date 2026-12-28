@@ -280,3 +280,23 @@ P1.26 仍需獨立驗證專用執行入口、病患及時間切分確認與核�
 隔離證據、版本及驗收門檻，驗證有效性後才由專用執行程序讀取保留集。
 本演練自行產生 mock_approval 與合成病患、日期，不能證明正式授權或真實資料隔離。
 一般 worker 仍拒絕 holdout。
+
+### P1.24.8 正式驗證前的佐證盤點（2026-12-28）
+
+執行 `.venv/bin/python -B validation_preflight.py`，以 JSON 列出阻塞事項。
+目前一律 BLOCKED，退出碼 1。只讀本機清單與指定設定快照，不讀報告、答案或啟動任務。
+未提供清單時列出所有缺項。缺項代表未取得符合格式的佐證，不能推斷資料本身不存在。
+
+本階段採用本機 `work/validation-evidence.json` 草案，format 為
+`formal-evidence/1`，synthetic_only 為 false。以下頂層欄位使用小寫 SHA-256，
+不得寫入病患識別資訊或原文。
+
+- physician_review、thresholds 分別指會議定版紀錄與驗收門檻。
+- development、holdout 指兩份不同的資料集 manifest。
+- patient_split、time_split、duplicate_audit 指隔離及查重證據。
+- freeze 指 validation-freezes 內的本機模型快照。核對內容雜湊、格式、種類與 adapter。
+- 以上八欄經 core.canonical 後取 digest 即 scope_sha256。approval 物件的 decision
+  須為 approved，scope 須對應本次 scope_sha256，evidence 為核准文件雜湊。
+
+除快照外，現階段僅檢查雜湊格式與核准範圍的一致性。佐證內容、授權來源及效期、
+執行當下的版本核對與專用入口仍待實作。合成演練 PASS 不能作為正式核准。
