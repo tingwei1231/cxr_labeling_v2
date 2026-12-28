@@ -13,6 +13,7 @@ from result_view import explore, review_queue
 from review_export import build as review_stats, export_review
 from rule_mining import mine
 from storage import Store, development_datasets
+from validation_preflight import FIELDS, inspect_readiness
 
 st.set_page_config(page_title="Clinical Labeling V2", layout="wide")
 store = Store(os.environ.get("CLINICAL_WORK", "work"))
@@ -120,18 +121,50 @@ def review_reports(job, finding):
                "沒有比較基準的覆核列為新增判定。— 表示分母為零。")
 
 
+def readiness_page():
+    st.subheader("正式驗證準備度")
+    st.button("重新檢查")
+    result = inspect_readiness(store.root)
+    blockers = result["blockers"]
+    st.warning(f"目前禁止執行正式驗證（{result['status']}） · {len(blockers)} 項阻塞")
+    st.caption("依目前工作目錄的 validation-evidence.json 檢查。雜湊格式相符仍須核實佐證內容，"
+               "合成演練通過不代表正式核准。")
+    if "record" in blockers:
+        st.warning(blockers["record"])
+    labels = {**FIELDS, "approval": "核准紀錄", "authority": "獨立授權驗證", "runner": "專用執行入口"}
+    rows = []
+    for key, title in labels.items():
+        if key in blockers:
+            state = "阻塞"
+        elif key == "freeze":
+            state = "快照已核對"
+        elif key == "approval":
+            state = "核准範圍相符"
+        else:
+            state = "雜湊格式相符"
+        rows.append({"檢查項目": title, "狀態": state, "阻塞原因": blockers.get(key, "—")})
+    st.dataframe(rows, hide_index=True, height=425)
+    st.markdown("**模型凍結版本（SHA-256）**")
+    if result["freeze_id"]:
+        st.code(result["freeze_id"], language=None)
+    else:
+        st.caption("尚無可核對的正式快照。")
+
+
 def render():
     st.title("臨床報告分類 V2")
     st.caption("離線開發環境 · 使用合成資料")
     page = st.sidebar.radio("功能", ["任務總覽", "匯入與建任務", "規則管理", "規則探勘",
-                                     "結果與匯出", "人工覆核", "評估", "模型"])
+                                     "結果與匯出", "人工覆核", "評估", "模型", "驗證準備度"])
+    if page != "評估":
+        st.session_state.pop("evaluation-cache", None)
+    if page == "驗證準備度":
+        return readiness_page()
     with closing(store.connect()) as db:
         datasets = [row[0] for row in development_datasets(db)]
         packages = {f"{r['department']} · {r['version']}": r["hash"] for r in db.execute(
             "SELECT * FROM packages WHERE status='PUBLISHED'")}
         jobs = [r[0] for r in db.execute("SELECT id FROM jobs ORDER BY created DESC")]
-    if page != "評估":
-        st.session_state.pop("evaluation-cache", None)
     if page == "規則管理":
         st.write(list(packages))
         file = st.file_uploader("合成規則包", type=["yaml", "json", "xlsx"])

@@ -71,7 +71,8 @@ def inspect_readiness(root):
     # Local metadata cannot establish authority, even when every digest is present.
     blockers["authority"] = "尚未串接獨立授權來源以驗證佐證及核准效期"
     blockers["runner"] = "正式專用執行入口尚未開放"
-    return dict(status="BLOCKED", scope_sha256=scope_id, blockers=blockers)
+    return dict(status="BLOCKED", scope_sha256=scope_id, blockers=blockers,
+                freeze_id=identity if "freeze" not in blockers else None)
 
 
 if __name__ == "__main__":
