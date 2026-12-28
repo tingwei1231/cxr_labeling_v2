@@ -31,6 +31,7 @@ class ReadinessUI(unittest.TestCase):
             self.assertEqual(app.code[0].value, identity)
             self.assertEqual(app.code[1].value, identity)
             self.assertEqual(app.get("download_button")[0].label, "下載技術佐證 JSON")
+            self.assertEqual(app.get("download_button")[1].label, "下載驗證前總檢查 Excel")
             (root / "validation-freezes" / (identity + ".json")).write_text("{}")
             app.button[0].click().run()
             self.assertFalse(app.code)

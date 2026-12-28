@@ -15,6 +15,7 @@ from rule_mining import mine
 from storage import Store, development_datasets
 from validation_preflight import FIELDS, inspect_readiness, inventory, fingerprint
 from validation_drift import compare
+from validation_report import readiness_rows, workbook_bytes
 
 st.set_page_config(page_title="Clinical Labeling V2", layout="wide")
 store = Store(os.environ.get("CLINICAL_WORK", "work"))
@@ -146,6 +147,7 @@ def environment_check(preferred):
             st.code("\n".join(check["changes"]), language=None)
         else:
             st.warning(check["reason"])
+        return job, identity, check
 
 
 def readiness_page():
@@ -158,22 +160,7 @@ def readiness_page():
                "合成演練通過不代表正式核准。")
     if "record" in blockers:
         st.warning(blockers["record"])
-    labels = {**FIELDS, "approval": "核准紀錄", "authority": "獨立授權驗證", "runner": "專用執行入口"}
-    rows = []
-    for key, title in labels.items():
-        if key in blockers:
-            state = "阻塞"
-        elif key == "freeze":
-            state = "快照已核對"
-        elif key in ("development", "holdout"):
-            state = "登記版本相符"
-        elif key == "duplicate_audit":
-            state = "查重紀錄相符"
-        elif key == "approval":
-            state = "核准範圍相符"
-        else:
-            state = "雜湊格式相符"
-        rows.append({"檢查項目": title, "狀態": state, "阻塞原因": blockers.get(key, "—")})
+    rows = readiness_rows(blockers)
     st.dataframe(rows, hide_index=True, height=425)
     st.markdown("**模型凍結版本（SHA-256）**")
     if result["freeze_id"]:
@@ -181,7 +168,7 @@ def readiness_page():
     else:
         st.caption("尚無可核對的正式快照。")
 
-    environment_check(result["freeze_id"])
+    comparison = environment_check(result["freeze_id"])
 
     with st.expander("技術佐證清單"):
         st.caption("僅列出可核對的候選版本。下載不會變更正式清單或核准狀態。")
@@ -192,6 +179,10 @@ def readiness_page():
                 st.code("\n".join(values), language=None)
         st.download_button("下載技術佐證 JSON", json.dumps(report, indent=2),
                            "technical-inventory.json", "application/json")
+
+    st.download_button("下載驗證前總檢查 Excel", workbook_bytes(result, report, comparison),
+                       "validation-readiness.xlsx",
+                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 def render():
