@@ -50,3 +50,27 @@
 工作包與驗收狀態見 [進度與驗收](docs/acceptance.md)。舊版追溯見 [基準與遷移對照](docs/baseline.md)。
 
 醫師標註轉換、評估指令及後續進度見 [CXR 開發與驗收計畫](docs/v2/cxr_physician_plan.md)。
+
+### P1.24.13 GB10 部署前檢查
+
+於 GB10 Linux 專案目錄使用現有工作區及本機模型設定，兩種來源擇一。
+
+    .venv/bin/python -B gb10_check.py --root work --job JOB_ID
+    .venv/bin/python -B gb10_check.py --root work --model MODEL.json
+
+預設工作目錄沿用 CLINICAL_WORK 或 work。輸出 JSON，八項全通過才回傳 PASS
+及退出碼 0，其餘為 BLOCKED 及退出碼 1。沒有指定設定或設定無效時只探測預設
+127.0.0.1:8000 的健康端點，不比對模型名稱。範例設定須先替換 verified- 開頭的值。
+本檢查依 GB10 範例要求明列 temperature 與 max_tokens，使用本機 /v1/chat/completions 路徑。
+
+- 檢查 Linux ARM64、nvidia-smi 是否列出 NVIDIA GB10、SQLite 必要資料表與 quick_check。
+- 依 Linux /proc 核對標準啟動指令 main.py [--root 目錄] worker 與工作目錄。
+  程序存在不能證明佇列持續前進。Streamlit 使用 /_stcore/health，可用 --ui-port 調整 8501。
+- 只以本機 GET 檢查 /health，成功後才比對 /v1/models 的服務名稱。
+  連線失敗時可在授權終端執行下列唯讀檢查，容器名稱依現有基準設定。
+
+      sudo docker inspect --format '{{.State.Status}}' cxr-gemma26b-v2
+      curl --noproxy '*' --max-time 3 http://127.0.0.1:8000/health
+
+不啟停容器、不送推論、不領取任務。PASS 未涵蓋權重內容、實際生成品質、
+Web UI 各功能或正式臨床驗證授權。
