@@ -80,3 +80,30 @@ class Rehearsal(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "EXCEL_EXCEPTION_MISMATCH"):
                 rehearse(parent)
             self.assertFalse(list(Path(parent).rglob("rehearsal.json")))
+
+    def test_gate_rejects_before_target_and_gold(self):
+        cases = [
+            ("missing", patch.object(flow, "mock_approval", return_value=None),
+             "SYNTHETIC_APPROVAL_REQUIRED"),
+            ("stale", patch.object(flow, "mock_approval", return_value={
+                "decision": "approved-synthetic", "scope": "0" * 64}),
+             "SYNTHETIC_APPROVAL_REQUIRED"),
+        ]
+        for reason, value in [("PATIENT_OVERLAP", ("patient-dev", 1)),
+                              ("TIME_OVERLAP", ("patient-0", 0)),
+                              ("SPLIT_METADATA", ("", 1)),
+                              ("SPLIT_KEYS", None)]:
+            split = flow.synthetic_split()
+            if value is None:
+                del split["0"]
+            else:
+                split["0"] = value
+            cases.append((reason, patch.object(flow, "synthetic_split", return_value=split), reason))
+        for name, change, reason in cases:
+            with self.subTest(name=name), TemporaryDirectory() as parent, change, \
+                    patch.object(flow, "run", wraps=flow.run) as worker:
+                with self.assertRaisesRegex(ValueError, reason):
+                    rehearse(parent)
+                self.assertEqual(worker.call_count, 1)  # Only the development template.
+                for filename in ("synthetic-gold.csv", "evaluation.json", "rehearsal.json"):
+                    self.assertFalse(list(Path(parent).rglob(filename)))

@@ -89,6 +89,38 @@ def verify_excel(path, finding, expected, report):
                         "EXCEL_EXCEPTION_MISMATCH")
 
 
+def synthetic_split():
+    # Synthetic patient keys and integer study days, separate from inference inputs.
+    return {"dev": ("patient-dev", 0),
+            **{str(i): (f"patient-{i}", 1) for i in range(COUNT)}}
+
+
+def mock_approval(scope):
+    """Fixture only. No authority to approve an independent validation."""
+    return {"decision": "approved-synthetic", "scope": digest(canonical(scope))}
+
+
+def _run_exercise(store, target, identity, split, approval):
+    manifest = json.loads(store.job(target)["manifest"])
+    scope = dict(job=target, dataset=manifest["dataset_hash"], freeze=identity, split=split)
+    require(approval == {"decision": "approved-synthetic", "scope": digest(canonical(scope))},
+            "SYNTHETIC_APPROVAL_REQUIRED")
+    require(set(split) == {"dev", *(str(i) for i in range(COUNT))}, "SPLIT_KEYS")
+    for patient, day in split.values():
+        require(isinstance(patient, str) and patient.strip() and type(day) is int, "SPLIT_METADATA")
+    dev_patient, cutoff = split["dev"]
+    for key, (patient, day) in split.items():
+        if key != "dev":
+            require(patient.strip() != dev_patient.strip(), "PATIENT_OVERLAP")
+            require(day > cutoff, "TIME_OVERLAP")
+    profile = worker_profile(store, target)
+    verify(store.root, identity, profile)
+    require(profile["adapter"] == "fixed", "FIXED_ONLY")
+    run(store, target)
+    verify(store.root, identity, worker_profile(store, target))
+    return store.snapshot(target)
+
+
 def rehearse(parent):
     parent = Path(parent)
     parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +128,9 @@ def rehearse(parent):
     store = Store(root)
     development = register(store, "development", [("dev", "Findings: No alpha.")])
     reserved = register(store, "reserved", [("reserved", "Findings: Synthetic isolation check.")], "holdout")
-    batch = register(store, "exercise", inputs())
+    rows = list(inputs())
+    batch = register(store, "exercise", rows)
+    require([key for key, _ in rows] == [str(i) for i in range(COUNT)], "EXERCISE_KEYS")
     risk = audit(store)
     require(risk["status"] == "NO_DUPLICATES" and risk["reports"] == COUNT + 2, "AUDIT_FAILED")
     package = synthetic_package()
@@ -126,10 +160,10 @@ def rehearse(parent):
     identity = freeze(root, worker_profile(store, template))
     run(store, template)
     target = job(batch)
-    verify(root, identity, worker_profile(store, target))
-    run(store, target)
-    verify(root, identity, worker_profile(store, target))
-    snapshot = store.snapshot(target)
+    split = synthetic_split()
+    scope = dict(job=target, dataset=digest(canonical(batch)), freeze=identity, split=split)
+    approval = mock_approval(scope)
+    snapshot = _run_exercise(store, target, identity, split, approval)
     require(snapshot[0]["status"] == "COMPLETED", "INCOMPLETE_JOB")
     counts = summary(store, target)["counts"]
     cases = COUNT // len(SCENARIOS)
@@ -154,7 +188,7 @@ def rehearse(parent):
         verify_excel(path, finding, cases, saved)
         outputs.append(path)
     result = dict(status="PASS", synthetic_only=True, adapter="fixed", holdout_access="rejected",
-                  audit=risk, freeze_id=identity, job=target, reports=COUNT, exact=report["exact_reports"],
+                  mock_approval=approval, audit=risk, freeze_id=identity, job=target, reports=COUNT, exact=report["exact_reports"],
                   categories=report["overall"]["categories"], worker=counts,
                   sha256={p.name: hash_file(p) for p in outputs})
     (root / "rehearsal.json").write_text(json.dumps(result, indent=2))
