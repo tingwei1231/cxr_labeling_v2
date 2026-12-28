@@ -2,10 +2,14 @@
 import json
 from pathlib import Path
 import re
+import sqlite3
+import os
+
+from validation_evidence import matches, receipt_path, versions
 
 from core import canonical, digest
 
-ROOT = Path(__file__).resolve().parent / "work"
+ROOT = Path(os.environ.get("CLINICAL_WORK", "work"))
 FIELDS = {
     "physician_review": "醫師會議結論與規則定版",
     "thresholds": "臨床驗收門檻",
@@ -34,6 +38,36 @@ def fingerprint(value):
     return isinstance(value, str) and re.fullmatch("[0-9a-f]{64}", value) is not None
 
 
+def valid_freeze(root, identity):
+    if not fingerprint(identity):
+        return False
+    try:
+        saved = read_object(root / "validation-freezes" / f"{identity}.json")
+        return (digest(canonical(saved)) == identity and saved.get("format") == "validation-freeze/1"
+                and saved.get("kind") == "worker" and saved.get("adapter") == "local")
+    except (OSError, ValueError, RecursionError):
+        return False
+
+
+def valid_audit(root, identity, datasets):
+    if not fingerprint(identity):
+        return False
+    try:
+        return matches(read_object(receipt_path(root, identity)), identity, datasets)
+    except (OSError, ValueError, TypeError, RecursionError):
+        return False
+
+
+def inventory(root, datasets):
+    result = {role: sorted(key for key, count in group.items() if count)
+              for role, group in datasets.items()}
+    result["freeze"] = sorted(p.stem for p in (root / "validation-freezes").glob("*.json")
+                              if valid_freeze(root, p.stem))
+    result["duplicate_audit"] = sorted(p.stem for p in (root / "validation-audits").glob("*.json")
+                                       if valid_audit(root, p.stem, datasets))
+    return dict(format="technical-inventory/1", candidates=result)
+
+
 def inspect_readiness(root):
     blockers = {}
     try:
@@ -53,15 +87,20 @@ def inspect_readiness(root):
     if "holdout" not in blockers and scope["development"] == scope["holdout"]:
         blockers["holdout"] = "開發集與保留集版本相同"
 
+    try:
+        datasets = versions(root)
+    except (sqlite3.Error, OSError, ValueError, KeyError, TypeError, RecursionError):
+        datasets = {"development": {}, "holdout": {}}
+        blockers["record"] = "無法核對資料集登記或佐證清單"
+    for role in datasets:
+        if role not in blockers and not datasets[role].get(scope[role]):
+            blockers[role] = "版本未登記、用途不符或無有效報告"
+    audit_id = scope["duplicate_audit"]
+    if fingerprint(audit_id) and not valid_audit(root, audit_id, datasets):
+        blockers["duplicate_audit"] = "查重紀錄缺失、版本不符或查重未通過"
     identity = scope["freeze"]
-    if fingerprint(identity):
-        try:
-            saved = read_object(root / "validation-freezes" / f"{identity}.json")
-            if (digest(canonical(saved)) != identity or saved.get("format") != "validation-freeze/1"
-                    or saved.get("kind") != "worker" or saved.get("adapter") != "local"):
-                raise ValueError("invalid snapshot")
-        except (OSError, ValueError, RecursionError):
-            blockers["freeze"] = "無法核對本機模型快照、內容漂移或用途不符"
+    if fingerprint(identity) and not valid_freeze(root, identity):
+        blockers["freeze"] = "無法核對本機模型快照、內容漂移或用途不符"
 
     scope_id = digest(canonical(scope)) if not blockers else None
     approval = record.get("approval")
@@ -72,7 +111,7 @@ def inspect_readiness(root):
     blockers["authority"] = "尚未串接獨立授權來源以驗證佐證及核准效期"
     blockers["runner"] = "正式專用執行入口尚未開放"
     return dict(status="BLOCKED", scope_sha256=scope_id, blockers=blockers,
-                freeze_id=identity if "freeze" not in blockers else None)
+                datasets=datasets, freeze_id=identity if "freeze" not in blockers else None)
 
 
 if __name__ == "__main__":

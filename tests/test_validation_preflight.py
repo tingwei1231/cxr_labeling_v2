@@ -5,6 +5,9 @@ import unittest
 
 from core import canonical, digest
 from validation_freeze import freeze
+from storage import Store
+from validation_evidence import generate, receipt_path, versions
+from validation_preflight import inventory
 from validation_preflight import FIELDS, inspect_readiness
 
 
@@ -23,6 +26,14 @@ class Preflight(unittest.TestCase):
 
     def fixture(self, adapter="local"):
         scope = {key: digest(key) for key in FIELDS}
+        store = Store(self.root)
+        for role in ("development", "holdout"):
+            data = self.root / f"{role}.csv"
+            data.write_text(f"id,report\nkey,Private {role} text\n")
+            manifest = store.import_data(data, "id", "report", role=role)
+            scope[role] = digest(canonical(manifest))
+        scope["duplicate_audit"], status = generate(store)
+        self.assertEqual(status, "NO_DUPLICATES")
         scope["freeze"] = freeze(self.root, dict(format="validation-freeze/1",
                                                 kind="worker", adapter=adapter))
         return dict(scope, format="formal-evidence/1", synthetic_only=False,
@@ -59,3 +70,31 @@ class Preflight(unittest.TestCase):
         path.unlink()
         self.assertIn("freeze", self.check(record))
         self.assertIn("freeze", self.check(dict(record, freeze="../invalid")))
+
+    def test_inventory_and_stale_audit(self):
+        record = self.fixture()
+        report = inventory(self.root, versions(self.root))
+        for key, candidates in report["candidates"].items():
+            self.assertEqual(candidates, [record[key]])
+        self.assertNotIn("Private", json.dumps(report))
+        self.assertIn("record", self.check(report))
+        swapped = dict(record, development=record["holdout"], holdout=record["development"])
+        self.assertTrue({"development", "holdout"} <= self.check(swapped).keys())
+        data = self.root / "extra.csv"
+        data.write_text("id,report\nother,Private development text\n")
+        store = Store(self.root)
+        store.import_data(data, "id", "report")
+        self.assertIn("duplicate_audit", self.check(record))
+        identity, status = generate(store)
+        self.assertEqual(status, "REVIEW")
+        self.assertIn("duplicate_audit", self.check(dict(record, duplicate_audit=identity)))
+        self.assertEqual(inventory(self.root, versions(self.root))["candidates"]["duplicate_audit"], [])
+
+    def test_tampered_audit_cannot_be_replaced(self):
+        record = self.fixture()
+        path = receipt_path(self.root, record["duplicate_audit"])
+        self.assertNotIn("Private", path.read_text())
+        path.write_text("{}")
+        self.assertIn("duplicate_audit", self.check(record))
+        with self.assertRaisesRegex(ValueError, "AUDIT_CONTENT_MISMATCH"):
+            generate(Store(self.root))

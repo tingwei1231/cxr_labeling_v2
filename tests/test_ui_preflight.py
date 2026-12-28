@@ -29,6 +29,8 @@ class ReadinessUI(unittest.TestCase):
             self.assertFalse(app.exception)
             self.assertIn("10 項阻塞", app.warning[0].value)
             self.assertEqual(app.code[0].value, identity)
+            self.assertEqual(app.code[1].value, identity)
+            self.assertEqual(app.get("download_button")[0].label, "下載技術佐證 JSON")
             (root / "validation-freezes" / (identity + ".json")).write_text("{}")
             app.button[0].click().run()
             self.assertFalse(app.code)

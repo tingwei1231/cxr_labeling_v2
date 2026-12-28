@@ -13,7 +13,7 @@ from result_view import explore, review_queue
 from review_export import build as review_stats, export_review
 from rule_mining import mine
 from storage import Store, development_datasets
-from validation_preflight import FIELDS, inspect_readiness
+from validation_preflight import FIELDS, inspect_readiness, inventory
 
 st.set_page_config(page_title="Clinical Labeling V2", layout="wide")
 store = Store(os.environ.get("CLINICAL_WORK", "work"))
@@ -138,6 +138,10 @@ def readiness_page():
             state = "阻塞"
         elif key == "freeze":
             state = "快照已核對"
+        elif key in ("development", "holdout"):
+            state = "登記版本相符"
+        elif key == "duplicate_audit":
+            state = "查重紀錄相符"
         elif key == "approval":
             state = "核准範圍相符"
         else:
@@ -149,6 +153,16 @@ def readiness_page():
         st.code(result["freeze_id"], language=None)
     else:
         st.caption("尚無可核對的正式快照。")
+
+    with st.expander("技術佐證清單"):
+        st.caption("僅列出可核對的候選版本。下載不會變更正式清單或核准狀態。")
+        report = inventory(store.root, result["datasets"])
+        for key, values in report["candidates"].items():
+            st.write(f"{FIELDS[key]} · {len(values)} 筆")
+            if values:
+                st.code("\n".join(values), language=None)
+        st.download_button("下載技術佐證 JSON", json.dumps(report, indent=2),
+                           "technical-inventory.json", "application/json")
 
 
 def render():
