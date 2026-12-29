@@ -15,7 +15,7 @@ from storage import hash_file
 from validation_report import sheet
 
 
-def score(rows):
+def score(rows, *, batch=None):
     records = {}
     for row in rows:
         key = row["index"], tuple(row["targets"])
@@ -25,7 +25,7 @@ def score(rows):
         records[key] = row
     routes, details, counts = [], [], {}
     errors = Counter()
-    for i, group, text, targets, gold in checked_batch():
+    for i, group, text, targets, gold in (checked_batch() if batch is None else batch):
         def take(names, retry):
             row = records.pop((i, tuple(names)), None)
             if row is None:

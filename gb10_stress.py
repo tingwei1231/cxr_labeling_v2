@@ -50,8 +50,12 @@ def cases():
 
 
 def checked_batch():
-    batch = sorted(cases())
-    if len(batch) != 100 or len({r[2] for r in batch}) != 100 or [r[0] for r in batch] != list(range(30, 130)):
+    return validate_batch(cases(), 30, 100)
+
+
+def validate_batch(rows, start, size):
+    batch = sorted(rows)
+    if len(batch) != size or len({r[2] for r in batch}) != size or [r[0] for r in batch] != list(range(start, start+size)):
         raise ValueError("INVALID_BATCH")
     for _, _, text, targets, gold in batch:
         clauses = [c["text"] for c in heading_offsets(text)]
@@ -77,13 +81,15 @@ def infer(cfg, text, targets):
 
 
 def run():
-    batch = checked_batch()
+    run_batch(checked_batch(), "gb10-stress-", settings())
+
+
+def run_batch(batch, prefix, cfg):
     fetch("127.0.0.1", 8000, "/health")
     if MODEL not in [m["id"] for m in json.loads(fetch("127.0.0.1", 8000, "/v1/models"))["data"]]:
         raise ValueError("MODEL_NAME_MISMATCH")
-    root = Path(mkdtemp(prefix="gb10-stress-", dir="work"))
+    root = Path(mkdtemp(prefix=prefix, dir="work"))
     print(root, flush=True)
-    cfg = settings()
     (root / "settings.json").write_text(json.dumps(cfg, indent=2))
     start = perf_counter()
     with (root / "predictions.jsonl").open("x") as out, ThreadPoolExecutor(WORKERS) as pool:
