@@ -12,6 +12,27 @@ from storage import hash_file
 from validation_report import sheet
 
 
+def replay(row, group, text, targets):
+    attempts = row["attempts"]
+    if (group != row["group"] or len(attempts) not in (1, 2)
+            or ("error" in attempts[0]) != (len(attempts) == 2)):
+        raise ValueError("INVALID_ATTEMPTS")
+    entries = {}
+    for attempt in attempts:
+        if "raw" not in attempt and "error" in attempt:
+            continue
+        try:
+            reply = resolve(attempt["raw"], text, targets, heading_offsets)
+        except ValueError as exc:
+            if str(exc) != attempt.get("error"):
+                raise ValueError("REPLAY_MISMATCH") from exc
+        else:
+            if "error" in attempt or reply != attempt["reply"]:
+                raise ValueError("REPLAY_MISMATCH")
+            entries = {r["finding_id"]: r for r in reply}
+    return entries
+
+
 def score(rows, arms=ARMS):
     batch = list(cases())
     records, details = {}, []
@@ -21,22 +42,7 @@ def score(rows, arms=ARMS):
                 or (i, arm) in records):
             raise ValueError("INVALID_PAIR")
         group, text, targets, gold = batch[i]
-        if (group != row["group"] or len(attempts) not in (1, 2)
-                or ("error" in attempts[0]) != (len(attempts) == 2)):
-            raise ValueError("INVALID_ATTEMPTS")
-        entries = {}
-        for attempt in attempts:
-            if "raw" not in attempt and "error" in attempt:
-                continue
-            try:
-                reply = resolve(attempt["raw"], text, targets, heading_offsets)
-            except ValueError as exc:
-                if str(exc) != attempt.get("error"):
-                    raise ValueError("REPLAY_MISMATCH") from exc
-            else:
-                if "error" in attempt or reply != attempt["reply"]:
-                    raise ValueError("REPLAY_MISMATCH")
-                entries = {r["finding_id"]: r for r in reply}
+        entries = replay(row, group, text, targets)
         labels = located = exact = 0
         for name in targets:
             label, phrase = gold[name]
