@@ -62,6 +62,11 @@ def queue(root, summary):
 def export(root):
     summary = json.loads((root / "split.json").read_text())
     rows = queue(root, summary)
+    return write_queue(root / "development-review.xlsx", rows, REASONS.values(),
+                       "僅開發集。所有 Mix 列入，其他投照若有非胸部部位線索亦列入。")
+
+
+def write_queue(target, rows, reasons, description):
     book = Workbook()
     page = book.active
     page.title = "開發集覆核"
@@ -86,13 +91,12 @@ def export(root):
         choice.add(f"E2:E{len(rows)+1}")
     counts = Counter(r[3] for r in rows)
     sheet(book, "說明", ["項目", "開發集檢查部位覆核"], [30, 94], [
-        ["範圍", "僅開發集。所有 Mix 列入，其他投照若有非胸部部位線索亦列入。"],
+        ["範圍", description],
         ["用途", "檢查部位與病徵分開判斷。看見肺部或描述肺部不代表專門胸片。"],
         ["操作", "依檢查名稱及投照方式確認主部位，無法確定時選資訊不足。必要時由院內人員查驗原始影像。"],
         ["保存", "限院內使用。請將人工結果另存新檔，未自動回寫標籤、排除病例或啟用預留集。"],
-        ["總計", len(rows)], *[[name, counts[name]] for name in REASONS.values()]])
+        ["總計", len(rows)], *[[name, counts[name]] for name in reasons]])
     book.active = 1
-    target = root / "development-review.xlsx"
     with target.open("xb") as out:
         book.save(out)
     check = load_workbook(target, read_only=True)
