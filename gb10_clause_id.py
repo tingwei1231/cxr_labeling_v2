@@ -56,9 +56,9 @@ def payload(text, targets, splitter=clause_offsets):
     return dict(report=text, targets=targets, rules=context, clauses=clauses)
 
 
-def by_id(model, text, targets, splitter=clause_offsets):
+def by_id(model, text, targets, splitter=clause_offsets, *, response_format=None):
     start = perf_counter()
-    body = dict(model["generation"], model=MODEL, stream=False, response_format={"type": "json_object"},
+    body = dict(model["generation"], model=MODEL, stream=False, response_format=response_format or {"type": "json_object"},
                 messages=[dict(role="system", content=PROMPT),
                           dict(role="user", content=canonical(payload(text, targets, splitter)))])
     query = Request("http://127.0.0.1:8000/v1/chat/completions", canonical(body).encode(),
