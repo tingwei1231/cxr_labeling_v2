@@ -7,17 +7,17 @@ from openpyxl import Workbook
 
 from gb10_clause_id import resolve
 from gb10_headers import heading_offsets
-from gb10_schema import ARMS, cases
+from gb10_schema import ARMS, CONDITIONAL_ARMS, cases, conditional_schema, response_schema
 from storage import hash_file
 from validation_report import sheet
 
 
-def score(rows):
+def score(rows, arms=ARMS):
     batch = list(cases())
     records, details = {}, []
     for row in rows:
         i, arm, attempts = row["index"], row["arm"], row["attempts"]
-        if (type(i) is not int or not 0 <= i < len(batch) or arm not in ARMS
+        if (type(i) is not int or not 0 <= i < len(batch) or arm not in arms
                 or (i, arm) in records):
             raise ValueError("INVALID_PAIR")
         group, text, targets, gold = batch[i]
@@ -61,19 +61,26 @@ def score(rows):
     for group in ("single", "multi", "all"):
         ids = [i for i, (_, _, targets, _) in enumerate(batch)
                if group == "all" or (group == "multi") == (len(targets) > 1)]
-        for arm in ARMS:
+        for arm in arms:
             selected = [records[i, arm] for i in ids]
             counts = {key: sum(r[key] for r in selected) for key in selected[0]}
             totals.append(dict(group=group, arm=arm, reports=len(ids), **counts,
                                rpm=60 * len(ids) / counts["seconds"]))
         pairs[group] = {name: [i for i in ids if records[i, a]["full"] and not records[i, b]["full"]]
-                        for name, a, b in (("gained", "schema", "object"), ("lost", "object", "schema"))}
+                        for name, a, b in (("gained", arms[1], arms[0]), ("lost", arms[0], arms[1]))}
     return totals, pairs, details
 
 
 def export(root):
     raw = root / "predictions.jsonl"
-    totals, pairs, details = score(map(json.loads, raw.read_text().splitlines()))
+    settings = json.loads((root / "settings.json").read_text())
+    arms = ARMS
+    if "conditional" in settings:
+        arms = CONDITIONAL_ARMS
+        if (settings["conditional"] != [conditional_schema(t, text) for _, text, t, _ in cases()]
+                or settings["schemas"] != [response_schema(t) for _, _, t, _ in cases()]):
+            raise ValueError("SCHEMA_MISMATCH")
+    totals, pairs, details = score(map(json.loads, raw.read_text().splitlines()), arms)
     book = Workbook()
     book.remove(book.active)
     sheet(book, "合成比較", ["組別", "格式", "份數", "欄數", "標籤對", "位置對含空值", "欄全對",

@@ -431,3 +431,20 @@ json_schema 限制陣列長度、目標 ID、標籤及欄位型別。多目標�
 索引 15、27 的錯誤目標共 4→0 次。索引 38 退步，alpha 為 NOT_MENTIONED
 卻兩次帶入 clause_id 1，觸發 UNEXPECTED_EVIDENCE，整份拒收。
 維持程式端驗證，暫不導入正式流程。後續可比較依標籤限制 null 的 Schema。
+
+### P1.24.21 條件式子句編號
+
+執行 `.venv/bin/python gb10_schema.py --conditional`，完成後用
+`.venv/bin/python gb10_schema_report.py work/gb10-conditional-目錄後綴` 計分。
+重跑 P1.24.20 的 42 份合成報告，交替比較原 Schema 與條件式 Schema。
+依全文切句建立 anyOf 的兩個分支，NOT_MENTIONED 僅允許 null，
+其他標籤僅允許原文已有的子句編號。沒有子句時只允許未提及。
+兩組均保留原程式驗證，不修補回覆。格式合法仍可能選錯標籤或證據。
+
+2026-12-29 GB10 實測 work/gb10-conditional-11xckkjy/。84 筆重播，85 次回覆的
+findings 均符合各自 Schema，已回讀 Excel 並核對三檔雜湊。原版與條件式均為
+單目標 30/30、雙目標 11/12、總計 41/42。逐欄 52→53/54，重試 1→0，
+速度 30.77→31.76 份／分。索引 38 原版因未提及仍附位置而整份拒收，
+條件式保留 beta 正確陰性，卻將未提及的 alpha 判為陰性並引用 beta 的子句。
+錯誤從可攔截變成格式合法的誤判，暫不採用。下一步可測試逐目標獨立請求，
+核對未提及、明確否定與共用證據，並計算額外請求成本。

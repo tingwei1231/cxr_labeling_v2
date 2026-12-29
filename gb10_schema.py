@@ -37,20 +37,48 @@ def response_schema(targets):
     return dict(type="json_schema", json_schema=dict(name="findings", strict=True, schema=schema))
 
 
-def run():
+CONDITIONAL_ARMS = ("schema", "conditional")
+
+
+def conditional_schema(targets, text):
+    fmt = response_schema(targets)
+    array = fmt["json_schema"]["schema"]["properties"]["findings"]
+    item = array["items"]
+    fields = item["properties"]
+    labels = [label for label in fields["label"]["enum"] if label != ABS]
+    ids = list(range(1, len(heading_offsets(text)) + 1))
+
+    def branch(allowed, evidence):
+        props = dict(fields, label=dict(type="string", enum=allowed), clause_id=evidence)
+        return dict(item, properties=props)
+
+    branches = [branch([ABS], dict(type="null"))]
+    if ids:
+        branches.append(branch(labels, dict(type="integer", enum=ids)))
+    array["items"] = dict(anyOf=branches)
+    return fmt
+
+
+def run(conditional=False):
+    arms = CONDITIONAL_ARMS if conditional else ARMS
     fetch("127.0.0.1", 8000, "/health")
     if MODEL not in [m["id"] for m in json.loads(fetch("127.0.0.1", 8000, "/v1/models"))["data"]]:
         raise ValueError("MODEL_NAME_MISMATCH")
     generation = dict(temperature=0, max_tokens=256, chat_template_kwargs={"enable_thinking": False})
-    root = Path(mkdtemp(prefix="gb10-schema-", dir="work"))
+    root = Path(mkdtemp(prefix="gb10-conditional-" if conditional else "gb10-schema-", dir="work"))
     print(root, flush=True)
     settings = dict(model=MODEL, prompt=PROMPT, generation=generation,
                     schemas=[response_schema(t) for _, _, t, _ in cases()])
+    if conditional:
+        settings["conditional"] = [conditional_schema(t, text) for _, text, t, _ in cases()]
     (root / "settings.json").write_text(json.dumps(settings, indent=2))
     with (root / "predictions.jsonl").open("x") as out:
         for i, (group, text, targets, _) in enumerate(cases()):
-            for arm in (ARMS if i % 2 == 0 else reversed(ARMS)):
-                fmt = response_schema(targets) if arm == "schema" else {"type": "json_object"}
+            for arm in (arms if i % 2 == 0 else reversed(arms)):
+                if arm == "object":
+                    fmt = {"type": "json_object"}
+                else:
+                    fmt = settings["schemas" if arm == "schema" else "conditional"][i]
                 result = by_id(dict(generation=generation), text, targets, heading_offsets, response_format=fmt)
                 print(json.dumps(dict(index=i, group=group, arm=arm, **result)), file=out, flush=True)
                 if result["attempts"][-1].get("error") == "HTTPError":
@@ -58,4 +86,7 @@ def run():
 
 
 if __name__ == "__main__":
-    run()
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--conditional", action="store_true")
+    run(parser.parse_args().conditional)
