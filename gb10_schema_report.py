@@ -12,13 +12,15 @@ from storage import hash_file
 from validation_report import sheet
 
 
-def replay(row, group, text, targets):
+def replay(row, group, text, targets, *, retry=True):
     attempts = row["attempts"]
     if (group != row["group"] or len(attempts) not in (1, 2)
-            or ("error" in attempts[0]) != (len(attempts) == 2)):
+            or (retry and ("error" in attempts[0])) != (len(attempts) == 2)):
         raise ValueError("INVALID_ATTEMPTS")
     entries = {}
     for attempt in attempts:
+        if "error" in attempt and "reply" in attempt:
+            raise ValueError("REPLAY_MISMATCH")
         if "raw" not in attempt and "error" in attempt:
             continue
         try:

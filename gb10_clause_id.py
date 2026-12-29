@@ -56,7 +56,7 @@ def payload(text, targets, splitter=clause_offsets):
     return dict(report=text, targets=targets, rules=context, clauses=clauses)
 
 
-def by_id(model, text, targets, splitter=clause_offsets, *, response_format=None):
+def by_id(model, text, targets, splitter=clause_offsets, *, response_format=None, retry=True):
     start = perf_counter()
     body = dict(model["generation"], model=MODEL, stream=False, response_format=response_format or {"type": "json_object"},
                 messages=[dict(role="system", content=PROMPT),
@@ -65,7 +65,7 @@ def by_id(model, text, targets, splitter=clause_offsets, *, response_format=None
                     {"Content-Type": "application/json"})
     opener = build_opener(ProxyHandler({}), NoRedirect())
     attempts = []
-    for _ in range(2):
+    for _ in range(2 if retry else 1):
         attempt = {}
         attempts.append(attempt)
         try:

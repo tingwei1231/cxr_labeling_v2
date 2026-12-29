@@ -1,17 +1,19 @@
 """Score serial requests independently and require both targets for report success."""
 import json
 from pathlib import Path
-import sys
 
 from openpyxl import Workbook
 
+import gb10_hybrid
 from gb10_schema_report import replay
 from gb10_split import ARMS, batch, requests_for, settings
 from storage import hash_file
 from validation_report import sheet
 
 
-def score(rows):
+def score(rows, *, hybrid=False):
+    cases = list(gb10_hybrid.cases() if hybrid else batch())
+    arms = gb10_hybrid.ARMS if hybrid else ARMS
     records = {}
     for row in rows:
         key = row["index"], row["arm"], tuple(row["targets"])
@@ -19,17 +21,24 @@ def score(rows):
             raise ValueError("INVALID_REQUEST")
         records[key] = row
     details, results = [], {}
-    for i, group, text, targets, gold in batch():
-        for arm in ARMS:
+    for i, group, text, targets, gold in cases:
+        for arm in arms:
             entries = {}
             calls = retries = seconds = failed = 0
-            for names in requests_for(targets, arm):
+            fallback = False
+            pending = requests_for(targets, "joint" if arm == "hybrid" else arm)
+            while pending:
+                names = pending.pop(0)
+                first = arm == "hybrid" and names == targets
                 row = records.pop((i, arm, tuple(names)), None)
                 if row is None:
                     raise ValueError("MISSING_REQUEST")
-                reply = replay(row, group, text, names)
+                reply = replay(row, group, text, names, retry=not first)
+                if first and not reply:
+                    fallback = True
+                    pending = requests_for(targets, "split")
                 entries.update(reply)
-                failed += not reply
+                failed += not first and not reply
                 calls += len(row["attempts"])
                 retries += len(row["attempts"]) - 1
                 seconds += row["seconds"]
@@ -51,34 +60,55 @@ def score(rows):
             results[i, arm] = dict(full=exact == len(targets), labels=labels, located=located,
                                    exact=exact, accepted_wrong=wrong, calls=calls, retries=retries,
                                    failed=failed, seconds=seconds)
+            if hybrid:
+                results[i, arm].update(fallback=fallback, review=len(entries) != len(targets))
     if records:
         raise ValueError("EXTRA_REQUEST")
     totals = []
-    for group in ("multi", "shared", "all"):
-        ids = [i for i, g, *_ in batch() if group in (g, "all")]
-        for arm in ARMS:
+    groups = list(dict.fromkeys(g for _, g, *_ in cases))
+    for group in groups + ["all"]:
+        ids = [i for i, g, *_ in cases if group in (g, "all")]
+        for arm in arms:
             data = [results[i, arm] for i in ids]
             sums = {k: sum(r[k] for r in data) for k in data[0]}
             totals.append(dict(group=group, arm=arm, reports=len(ids), **sums,
                                rpm=60 * len(ids) / sums["seconds"]))
-    pairs = {key: [i for i, *_ in batch() if results[i, a]["full"] and not results[i, b]["full"]]
-             for key, a, b in (("gained", "split", "joint"), ("lost", "joint", "split"))}
+
+    def compare(candidate, baseline):
+        return {key: [i for i, *_ in cases if results[i, a]["full"] and not results[i, b]["full"]]
+                for key, a, b in (("gained", candidate, baseline), ("lost", baseline, candidate))}
+
+    if hybrid:
+        pairs = {arm: compare("hybrid", arm) for arm in ARMS}
+        pairs["fallback"] = [i for i, *_ in cases if results[i, "hybrid"]["fallback"]]
+        pairs["review"] = [i for i, *_ in cases if results[i, "hybrid"]["review"]]
+    else:
+        pairs = compare("split", "joint")
     return totals, pairs, details
 
 
-def export(root):
+def export(root, *, hybrid=False):
     config = root / "settings.json"
-    if json.loads(config.read_text()) != settings():
+    if json.loads(config.read_text()) != (gb10_hybrid.config() if hybrid else settings()):
         raise ValueError("SETTINGS_MISMATCH")
     raw = root / "predictions.jsonl"
-    totals, pairs, details = score(map(json.loads, raw.read_text().splitlines()))
+    totals, pairs, details = score(map(json.loads, raw.read_text().splitlines()), hybrid=hybrid)
     book = Workbook()
     book.remove(book.active)
-    sheet(book, "合成比較", ["組別", "方式", "份數", "整份全對", "標籤對", "位置對含空值",
-                         "欄全對", "通過但錯誤欄", "含重試請求", "重試", "耗盡請求", "秒", "份／分"],
-          [18] * 13, [list(row.values()) for row in totals])
+    headers = ["組別", "方式", "份數", "整份全對", "標籤對", "位置對含空值",
+               "欄全對", "通過但錯誤欄", "含重試請求", "重試", "耗盡請求", "秒"]
+    if hybrid:
+        headers.extend(["轉拆分份數", "待人工覆核份數"])
+    headers.append("份／分")
+    sheet(book, "合成比較", headers,
+          [18] * len(headers), [list(row.values()) for row in totals])
     sheet(book, "逐欄", ["索引", "組別", "方式", "目標", "預期", "預測", "起", "迄", "預測起",
                        "預測迄", "全對", "合成原文"], [18] * 11 + [90], details)
+    if hybrid:
+        sheet(book, "混合分流", ["索引", "轉逐欄", "待人工覆核", "未通過的目標"], [14, 16, 20, 32],
+              [[i, i in pairs["fallback"], i in pairs["review"],
+                ", ".join(r[3] for r in details if r[0] == i and r[2] == "hybrid" and r[5] is None)]
+               for i, *_ in gb10_hybrid.cases()])
     path = root / "comparison.xlsx"
     with path.open("xb") as out:
         book.save(out)
@@ -89,4 +119,9 @@ def export(root):
 
 
 if __name__ == "__main__":
-    print(export(Path(sys.argv[1])))
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--hybrid", action="store_true")
+    args = parser.parse_args()
+    print(export(args.root, hybrid=args.hybrid))
