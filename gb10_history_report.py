@@ -45,9 +45,14 @@ def evaluate(rows, batch):
         evidence.append([i, group, name, label, predicted, status, source(text, start, end, True),
                          start, end, text[start:end] if start is not None else None,
                          flags["history"], flags["extended"], text])
+    totals, reports = summarize(routes, fields, POLICIES)
+    return totals, reports, evidence
+
+
+def summarize(routes, fields, policies):
     reports = []
     for i, group, _, _, _, missing, full, *_ in routes:
-        for policy in POLICIES:
+        for policy in policies:
             hit = any(f[policy] for f in fields[i])
             review = missing or hit
             reports.append(dict(index=i, group=group, policy=policy, full=full, missing=missing,
@@ -56,11 +61,11 @@ def evaluate(rows, batch):
                                 missed=not full and not review))
     totals = []
     for group in list(dict.fromkeys(r["group"] for r in reports)) + ["all"]:
-        for policy in POLICIES:
+        for policy in policies:
             subset = [r for r in reports if r["policy"] == policy and group in ("all", r["group"])]
             counts = {k: sum(r[k] for r in subset) for k in subset[0] if k not in ("index", "group", "policy")}
             totals.append(dict(group=group, policy=policy, reports=len(subset), **counts))
-    return totals, reports, evidence
+    return totals, reports
 
 
 def load(root, previous):
@@ -83,11 +88,18 @@ def load(root, previous):
 
 
 def export(root, previous):
+    batches = []
+    for title, folder, old in (("回測", previous, True), ("新增", root, False)):
+        result, hashes = load(folder, old)
+        batches.append((title, folder, result, hashes))
+    return write_report(root, batches, ["History", "含擴充"])
+
+
+def write_report(root, batches, columns):
     book = Workbook()
     book.remove(book.active)
     summary = {}
-    for title, folder, old in (("回測", previous, True), ("新增", root, False)):
-        (totals, reports, evidence), hashes = load(folder, old)
+    for title, folder, (totals, reports, evidence), hashes in batches:
         summary[title] = dict(source=folder.name, totals=totals, sha256=hashes)
         sheet(book, title+"比較", ["組別", "策略", "份數", "原全對", "原缺欄", "命中", "新增覆核",
                                   "總覆核", "全對送審", "全對放行", "錯誤放行"],
@@ -96,8 +108,8 @@ def export(root, previous):
                                   "總覆核", "全對送審", "全對放行", "錯誤放行"],
               [18]*11, [list(r.values()) for r in reports])
         sheet(book, title+"證據", ["索引", "組別", "目標", "預期", "預測", "狀態", "段落含擴充",
-                                  "起", "迄", "引用文字", "History", "含擴充", "合成原文"],
-              [18]*9+[65, 16, 16, 95], evidence)
+                                  "起", "迄", "引用文字", *columns, "合成原文"],
+              [18]*9+[65]+[22]*len(columns)+[95], evidence)
     path = root / "comparison.xlsx"
     with path.open("xb") as out:
         book.save(out)
