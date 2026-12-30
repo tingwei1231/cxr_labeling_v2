@@ -51,7 +51,7 @@ def triggers(labels, raw, arm):
             or (arm == "require_support" and raw[k] and v != "POSITIVE")}
 
 
-def run(routing, impact, semantic, ablation, previous):
+def replay_evidence(routing, impact, semantic, ablation, previous):
     result, answers, records, rows = reconstruct(routing, impact, semantic)
     source = ablation/"summary.json"
     saved = json.loads((previous/"summary.json").read_text())
@@ -89,6 +89,11 @@ def run(routing, impact, semantic, ablation, previous):
         raise ValueError("STRESS_DRIFT")
     summary = dict(stress_hash=hash_file(previous/"summary.json"), fields=fields, stages=totals,
                    injections=faults, additional=attribution, totals={a: sum(f.values(), Counter()) for a,f in faults.items()})
+    return summary, answers, records, rows
+
+
+def run(routing, impact, semantic, ablation, previous):
+    summary = replay_evidence(routing, impact, semantic, ablation, previous)[0]
     out = Path(mkdtemp(prefix="evidence-review-", dir=impact.parent))/"summary.json"
     out.write_text(json.dumps(summary, indent=2) + "\n")
     return out

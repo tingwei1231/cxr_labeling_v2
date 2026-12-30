@@ -794,3 +794,20 @@ MIXED 或明確正負與預測不符時送審。另測兩種更嚴格的陽性�
 分布決定。missing_term 仍漏 44 次 FN，不可用總攔截率估計真實效能。
 Infiltration、Consolidation 各有 62、28 份語境未解析，後續優先檢查。
 僅限開發集比較，維持正式流程及預測不變。
+
+### P1.24.39 Infiltration、Consolidation 位置句型（離線）
+
+執行 `.venv/bin/python cxr_location_review.py ROUTING IMPACT SEMANTIC ABLATION STRESS EVIDENCE`。
+前五個目錄同 P1.24.38，最後指定 evidence-review-*，重算比對後輸出
+location-review-*/summary.json。保留 missing_term 全部覆核理由，僅新增
+Report 完整子句的位置證據衝突。支援明確 no、no evidence of、側別、複合肺區、
+bil. 與 lung field(s)。略過已識別的 History、Comparison、Indication，
+不拆解多病徵或帶推測尾句的描述。正負同時出現時維持送審。
+
+100 份開發資料中，位置句型命中 Infiltration 45 份（原 UNCERTAIN 44、
+ABSENT 1），Consolidation 18 份（原 UNCERTAIN 18）。均未新增實際衝突。
+各策略送審 50 份，未審 FP/FN 均為 0。39 份單欄翻轉的 561 次 FP 皆送審，
+63 次 FN 原漏 44 次，單加 Infiltration 漏 25 次，單加 Consolidation 漏 35 次，
+合併漏 16 次。新增 28 次均由翻轉欄位觸發。剩餘 Nodule 6、Infiltration 5、
+Atelectasis 3、Consolidation 1、Mass 1。句型來自同批資料，人工注入僅衡量
+指定擾動下的覆核行為，無法估計實際漏判率。正式 worker 未變。
