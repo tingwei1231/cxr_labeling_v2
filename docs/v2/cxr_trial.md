@@ -968,3 +968,20 @@ Original 和 Prediction 僅 paired 3 份有對照，其他 21 份標為 N/A。
 一致率僅以雙方皆為 0 或 1 的案例計算，無可比案例則為 N/A。
 與通則不同可能是例外，不能推定為錯誤。未寫回任何原標註或正式規則。
 本次只完成空白檢查與暫存合成回填測試，未取得實際醫師回填。
+
+### P1.24.49 單一醫師填寫檔
+
+院內執行 `.venv/bin/python physician_packet.py`，本批僅交付
+`work/cxr-real-gmsmrqbv/physician-packet-zyp9m1t1/physician/CXR-Physician-Review.xlsx`。
+請保留原始空白表及 internal/manifest.json。導覽可跳至各工作表，黃色必填，
+淺綠色選填。共 16 張，先填 24 份 Cardiomegaly 盲判，再填 100 份 Exam Scope、
+51 份語意抽查及 10 項判讀界線。抽查依 Atelectasis、Pleural Thickening、
+Combined 分成 24、23、4 份，每份三欄。Cardiomegaly 通則另填一格，共 388 格。
+原始醫師回覆保留。原問題已重新編寫，移除舊標註分布、模型結果與提示答案。
+未納入內部回測佇列、候選對照及開發集大量抽查表。保留原個別來源，不需分送。
+
+回收後用 `.venv/bin/python physician_packet_import.py work/cxr-real-gmsmrqbv/physician-packet-zyp9m1t1 回填副本.xlsx`。
+核對工作表、原文、Case、固定內容、選項及必填格。缺答回傳 INCOMPLETE，
+不解盲。完整副本另存 internal/response-*，analysis.json 保存所有回覆及來源列，
+Cardiomegaly-Comparison.xlsx 供內部對照。保留原 blind 批次作為解盲來源。
+本次僅用暫存副本模擬回填，未代填正式表或傳送外部。
