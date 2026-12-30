@@ -811,3 +811,24 @@ ABSENT 1），Consolidation 18 份（原 UNCERTAIN 18）。均未新增實際衝
 合併漏 16 次。新增 28 次均由翻轉欄位觸發。剩餘 Nodule 6、Infiltration 5、
 Atelectasis 3、Consolidation 1、Mass 1。句型來自同批資料，人工注入僅衡量
 指定擾動下的覆核行為，無法估計實際漏判率。正式 worker 未變。
+
+### P1.24.40 Nodule、Mass、Atelectasis 覆核候選（離線）
+
+執行 `.venv/bin/python cxr_focal_review.py ROUTING IMPACT SEMANTIC ABLATION STRESS EVIDENCE LOCATION`。
+前六個目錄同 P1.24.39，最後指定 location-review-*。重播核對前次摘要後輸出
+focal-review-*/summary.json。僅新增送審理由，保留既有預測。direct 比對完整位置
+子句與模型陰性，含大小、明確並列及局部 Atelectasis。density 另將 Nodular density
+視為 Nodule 覆核線索。combined 將特定 Consolidation and/or Mass with Atelectasis
+位置句型整份送審，不推定任一欄為陽性。大小及獨立 Mass 句型僅有合成測試支持。
+
+| 累加策略 | 送審 / 100 | 注入 FN 漏判 / 63 |
+|---|---:|---:|
+| P1.24.39 | 50 | 16 |
+| direct | 50 | 13 |
+| density | 50 | 8 |
+| combined | 51 | 4 |
+
+原始未送審 FP/FN 各 0，注入 FP 561 次全攔截。新增同欄攔截 Nodule 6、
+Atelectasis 2。combined 多送審一份原本全對的案例，連帶攔截該份的 Mass、
+Atelectasis、Consolidation、Infiltration 各一次翻轉。剩餘 4 次皆 Infiltration。
+句型與評估來自同批開發資料，624 次翻轉僅來自 39 份，不能推估獨立效能。

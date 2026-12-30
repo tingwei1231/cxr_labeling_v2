@@ -44,7 +44,7 @@ def extra(hits, raw):
     return {k for k, values in hits.items() if values - {raw[k]}}
 
 
-def run(routing, impact, semantic, ablation, previous, folder):
+def replay_location(routing, impact, semantic, ablation, previous, folder, observe=None):
     prior, answers, records, rows = replay_evidence(routing, impact, semantic, ablation, previous)
     source = folder/"summary.json"
     if prior != json.loads(source.read_text()):
@@ -58,6 +58,7 @@ def run(routing, impact, semantic, ablation, previous, folder):
         hits, labels = located(text), evidence(text)
         release = eligible(rec, reasons)
         base = (set() if release else reasons) | triggers(labels, raw, "missing_term")
+        observer = observe(text, raw, base | extra(hits, raw), errors) if observe else None
         for key, values in hits.items():
             if values:
                 coverage[key][labels[key]] += 1
@@ -71,6 +72,8 @@ def run(routing, impact, semantic, ablation, previous, folder):
             altered = {**raw, key: 1 - raw[key]}
             old = not escaped or bool(triggers(labels, altered, "missing_term"))
             flags = extra(hits, altered)
+            if observer:
+                observer(key, kind, altered, old or bool(flags))
             for arm in stages:
                 caught = old or (bool(flags) if arm == "both" else arm in flags)
                 faults[arm][("caught_" if caught else "missed_") + kind] += 1
@@ -84,6 +87,11 @@ def run(routing, impact, semantic, ablation, previous, folder):
         raise ValueError("BASELINE_DRIFT")
     summary = dict(evidence_hash=hash_file(source), coverage=coverage, stages=totals,
                    injections=faults, gained=gained, missed_fn=missed_fn)
+    return summary
+
+
+def run(routing, impact, semantic, ablation, previous, folder):
+    summary = replay_location(routing, impact, semantic, ablation, previous, folder)
     out = Path(mkdtemp(prefix="location-review-", dir=impact.parent))/"summary.json"
     out.write_text(json.dumps(summary, indent=2) + "\n")
     return out
