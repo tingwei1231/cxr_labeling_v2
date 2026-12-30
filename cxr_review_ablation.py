@@ -29,10 +29,10 @@ def ablate(rows):
     return rules
 
 
-def run(routing, impact, semantic):
+def reconstruct(routing, impact, semantic):
     if semantic.resolve().parent != impact.resolve().parent:
         raise ValueError("SPLIT_MISMATCH")
-    _, records, sources, prior, flags, policies = replay(impact, routing)
+    answers, records, sources, prior, flags, policies = replay(impact, routing)
     saved = json.loads((semantic/"summary.json").read_text())
     if (saved["impact_hash"] != hash_file(impact/"summary.json")
             or saved["sources"] != sources or saved["policies"] != policies):
@@ -54,6 +54,11 @@ def run(routing, impact, semantic):
             raise ValueError("STAGE_DRIFT")
     result = dict(sources=sources, semantic_hash=hash_file(semantic/"summary.json"),
                   raw=prior["raw"], stages=totals, rules=ablate(stages["both_rules"]))
+    return result, answers, records, stages["both_rules"]
+
+
+def run(routing, impact, semantic):
+    result = reconstruct(routing, impact, semantic)[0]
     out = Path(mkdtemp(prefix="review-ablation-", dir=impact.parent))/"summary.json"
     out.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
     return out

@@ -754,3 +754,21 @@ overlap 是同時有其他理由的份數，unique_exact、unique_wrong 是僅�
 39 份全對案例，仍送審 43 份。移除 priority:C、apical_review、lung_review
 各漏掉一份有差異的報告。原始 FP 10、FN 7 不變。此為同批探索結果，
 不能據此自動放行或推定獨立效能。
+
+### P1.24.37 normal-v1 一致性與單欄錯誤注入（離線）
+
+執行 `.venv/bin/python cxr_normal_stress.py ROUTING IMPACT SEMANTIC ABLATION`，
+前三個目錄同 P1.24.36，最後指定 review-ablation-*。重算並比對前次摘要，
+輸出 normal-stress-*/summary.json。僅模擬免審，要求完整 binary、原值未變、
+唯一事件有證據且未套用、規則與模型 No Abnormalities 同為 0，且無任何其他
+pipeline、部位或語意覆核理由。醫師答案只用於核對及計分。
+
+100 份中 74 份命中。4 份衝突均為 No Abnormalities FP。70 份一致中，
+31 份仍有其他理由送審，含 9 份其他欄位錯誤（FP 3、FN 6），其餘 39 份
+符合候選條件且全對。不可僅憑一致性跳過其他檢查。
+
+對這 39 份各自逐欄翻轉原始預測，固定文字及部位，重跑 pipeline。
+624 次人工注入中，No Abnormalities 的 39 次 FP 均攔截。其餘 585 次
+僅攔截 Cardiomegaly 的 11 次 FN，漏掉 522 次 FP、52 次 FN。
+這只衡量指定擾動下的規則覆蓋，無法估計實際錯誤率。維持人工覆核，
+待另批盲測後評估是否調整。
