@@ -938,3 +938,15 @@ Effusion 預測不同，仍會送審。陰性案例有 degenerative 和 tortuosi
 醫師討論題：同為 Borderline Cardiomegaly，若報告未另述心臟大小，
 Cardiomegaly 應標 1、0 或保留覆核？請先盲判配對案例，再確認陰性是否為
 有意保留的例外、需要影像或其他資訊，或需另存修訂。原標註與預測保留。
+
+### P1.24.47 Cardiomegaly 醫師盲判
+
+院內執行 `.venv/bin/python borderline_blind.py work/cxr-real-gmsmrqbv/{scope-routing-iftj0w6i,borderline-audit-tzcywg6b,borderline-contrast-8r48ofdv}`。
+本批 borderline-blind-i7v74ns5/physician/Cardiomegaly-Blind-Review.xlsx 為唯一
+醫師用檔。internal/key.json 及 manifest.json 留在院內分析端，勿隨表提供。
+每次重跑會重新抽樣並亂序，回收時務必沿用同批 Case 對照。
+
+3 份配對案例，加上排除醫師同文的 9 份相似 A-P、其他 A-P 與 P-A 各 6 份。
+按正規化全文去重，共 24 份。保留 View、Report，先填 Blind Review 的
+Cardiomegaly（1、0、Needs Review）及依據，再填 Instructions 通則與例外。
+原始標註與預測未變。目的為釐清判讀界線，無法估計整體效能。
