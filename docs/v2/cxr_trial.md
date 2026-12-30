@@ -950,3 +950,21 @@ Cardiomegaly 應標 1、0 或保留覆核？請先盲判配對案例，再確認
 按正規化全文去重，共 24 份。保留 View、Report，先填 Blind Review 的
 Cardiomegaly（1、0、Needs Review）及依據，再填 Instructions 通則與例外。
 原始標註與預測未變。目的為釐清判讀界線，無法估計整體效能。
+
+### P1.24.48 Cardiomegaly 回填匯入與一致性分析
+
+醫師另存回填副本後，在院內本機執行
+`.venv/bin/python borderline_import.py work/cxr-real-gmsmrqbv/borderline-blind-i7v74ns5 回填副本.xlsx`。
+保留原始空白表、內部 key 和 manifest。核對同批雜湊、Case 順序、View、Report、
+固定說明及欄位。公式、錯誤值、額外資料或無效選項會拒絕匯入。24 份答案與
+Instructions!B6 均需填寫，說明欄選填。缺答回傳 INCOMPLETE 與位置（退出碼 2），
+不產生比對檔。Needs Review 為有效選項。
+
+完整回填每次另建 internal/response-*，保留原回填 response.xlsx、analysis.json、
+comparison.xlsx、manifest.json。僅供院內分析，不能將解盲結果作為新一輪盲判表。
+Distribution 依抽樣組列出答案，Agreement 對照 Original、Prediction 及 General，
+Case Comparison 保留逐例差異與說明，Interpretation 保留通則與例外。
+Original 和 Prediction 僅 paired 3 份有對照，其他 21 份標為 N/A。
+一致率僅以雙方皆為 0 或 1 的案例計算，無可比案例則為 N/A。
+與通則不同可能是例外，不能推定為錯誤。未寫回任何原標註或正式規則。
+本次只完成空白檢查與暫存合成回填測試，未取得實際醫師回填。
