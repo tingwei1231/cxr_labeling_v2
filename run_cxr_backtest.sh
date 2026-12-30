@@ -2,6 +2,9 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
+if (( $# > 1 )) || { (( $# == 1 )) && [[ ! -f "$1/plan.json" ]]; }; then
+    echo "Expected no arguments or a frozen review sample directory"; exit 2
+fi
 engine=(docker)
 mode=docker
 if ! docker info >/dev/null 2>&1; then
@@ -37,5 +40,9 @@ until "${engine[@]}" exec "$id" python3 -c 'import http.client; c=http.client.HT
     [[ $("${engine[@]}" inspect -f '{{.State.Running}}' "$id") == true ]]
     sleep 5
 done
+if (( $# == 1 )); then
+    .venv/bin/python -B cxr_review_sample.py "$1" "$id" "$mode"
+    exit 0
+fi
 echo "Predicting 100 reports; scoring starts only after predictions are saved"
 .venv/bin/python -B cxr_backtest.py "$id" "$mode"

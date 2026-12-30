@@ -847,3 +847,19 @@ infiltration-review-*/summary.json。plural 僅正規化 Infiltration、lung、f
 spelling 再命中 10 列（10 種）。按報告以 plural 優先歸組。這是句型頻次，
 缺少全量預測與獨立答案，無法估計新增送審量或正確率。拼字變體維持探索性。
 規則依同批漏判調整，624 次全送審包含其他欄位及整份送審效果，不能推論泛化能力。
+
+### P1.24.42 開發集送審成本抽樣（推論待執行）
+
+執行 `.venv/bin/python cxr_review_sample.py work/切分目錄`。限定 development，
+排除醫師及已知抽查表正規化同文，按全文摘要固定排序，每種全文只取一列。
+同文若曾進 development-review.xlsx 則優先歸入 prior_review。fresh 只表示
+未出現在上述清單，過去的全開發集統計仍包含該組。計畫記錄來源、程式雜湊、
+來源列與摘要，限院內。原醫師 100 份重播送審 51 份。新樣本無醫師答案。
+
+review-sample-28ml98di 的 fresh 池 243,550 種抽 400，模型無關條件已送審
+148（37%，3 份理由重疊）。prior_review 池 23,010 種抽 100，部位已全部送審。
+不可直接合併兩組估算全體。minimum.json 僅為下限，無法據以比較完整策略。
+Docker 權限不足，未推論。授權本機原容器停止後執行
+`bash run_cxr_backtest.sh work/cxr-real-gmsmrqbv/review-sample-28ml98di`。
+維持隔離容器設定，先保存 binary-*/predictions.json，再產生 summary.json。
+無參數仍執行舊醫師回測。未動正式 worker 或 holdout。
