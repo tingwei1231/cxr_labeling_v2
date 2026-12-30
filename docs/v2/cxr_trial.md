@@ -884,3 +884,20 @@ Docker 權限不足，未推論。授權本機原容器停止後執行
 fresh 重現 148/400，prior_review 重現 100/100。拆分 language_or_candidate 後，
 fresh 多條件重疊從 3 增至 22，總送審不變。僅此條件指模型無關的理由，
 無法直接推算移除後的實際節省量。隔離推論仍需 Docker 權限與原容器停止。
+
+### P1.24.44 Uncertain 觸發詞及語境盤點
+
+執行 `.venv/bin/python uncertain_audit.py work/cxr-real-gmsmrqbv/{review-sample-28ml98di,review-floor-0wjglhjc}`。
+核對凍結策略、切分、前次腳本和全部理由組合，輸出 uncertain-audit-bapn5c8v/summary.json。
+按開發列計數，保留重複文本。occurrences 計出現次數，triggers 每詞每列最多一次，
+sole_trigger 只計單一詞種。exclusive 僅排除其他模型無關條件。
+
+314,387 列有 79,986 列命中 uncertain，其中 61,062 列僅此條件。後者有 3,880 列
+含多詞種。僅 borderline 41,109 列，僅 may 6,159 列，僅 r/o 5,411 列。
+僅 borderline 中同句見 Cardiomegaly 33,450 列、Heart size 5,572 列、其他 2,087 列。
+優先抽查前兩組的判讀界線，保留覆核。
+
+exclusive 中 61,061 列無法由標題識別觸發詞段落，不能歸為當次或 History。
+同句觸發詞前有否定線索 28 列、後有 227 列（可重疊）。15,826 列的觸發句均未見
+既有直接病徵詞。句界按標點、換行與辨識到的標題切分。詞彙共現無法確認否定範圍、
+疾病狀態或免審安全性，尚未計入模型衝突。無模型推論或正式規則變更。
