@@ -901,3 +901,19 @@ exclusive 中 61,061 列無法由標題識別觸發詞段落，不能歸為當�
 同句觸發詞前有否定線索 28 列、後有 227 列（可重疊）。15,826 列的觸發句均未見
 既有直接病徵詞。句界按標點、換行與辨識到的標題切分。詞彙共現無法確認否定範圍、
 疾病狀態或免審安全性，尚未計入模型衝突。無模型推論或正式規則變更。
+
+### P1.24.45 Borderline Cardiomegaly 句型與送審反例
+
+執行 `.venv/bin/python borderline_audit.py work/cxr-real-gmsmrqbv/{review-sample-28ml98di,review-floor-0wjglhjc,uncertain-audit-bapn5c8v,scope-routing-iftj0w6i}`。
+本機輸出 borderline-audit-tzcywg6b/summary.json。重現 57,684 列含 borderline，
+其中 41,109 列僅此詞種且沒有其他模型無關理由。後者完整句型
+Borderline Cardiomegaly 31,927 列（正規化全文 28,369 種），Borderline heart size
+5,083 列。句型按標點與換行切分、合併空白、忽略大小寫，其他描述另計。
+
+僅模擬單次 Borderline Cardiomegaly 完整句，限定 unknown、Findings 或 Impression，
+保留其他不確定詞、模型衝突及所有其他條件。開發集最低送審量從 130,446 降至
+98,519（31.34%），未計模型額外攔截。31,927 為可減量上限。
+
+醫師 100 份中有 17 份符合完整句型（16 種全文），模型全陽性，醫師陽性 16、
+陰性 1。模擬送審 51→39，新增免審 12 份中 11 份全對、1 份 Cardiomegaly FP。
+保留覆核，請醫師釐清判讀例外。該批無 Borderline heart size 對照，不能套用結論。
