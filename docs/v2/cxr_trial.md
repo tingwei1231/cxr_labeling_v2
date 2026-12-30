@@ -917,3 +917,24 @@ Borderline Cardiomegaly 31,927 列（正規化全文 28,369 種），Borderline 
 醫師 100 份中有 17 份符合完整句型（16 種全文），模型全陽性，醫師陽性 16、
 陰性 1。模擬送審 51→39，新增免審 12 份中 11 份全對、1 份 Cardiomegaly FP。
 保留覆核，請醫師釐清判讀例外。該批無 Borderline heart size 對照，不能套用結論。
+
+### P1.24.46 Borderline Cardiomegaly 反例對照
+
+執行 `.venv/bin/python borderline_contrast.py work/cxr-real-gmsmrqbv/{scope-routing-iftj0w6i,borderline-audit-tzcywg6b}`。
+輸出 borderline-contrast-8r48ofdv/summary.json。重播前次配對、核對來源。
+View 僅供分組，醫師其他 15 欄（含 No Abnormalities）只作配對描述。
+
+唯一陰性為 A-P，16 份陽性中 9 份 A-P、7 份 P-A。兩份陽性與陰性同為
+A-P 且其他 15 欄標註完全相同，皆有 Consolidation、Pleural Effusion。
+其中一份與陰性案例的模型 16 欄完全相同，皆有帶位置的 Consolidation 及
+Pleural Effusion 明詞。取消該句覆核會同時放行這兩份。另一份模型僅
+Effusion 預測不同，仍會送審。陰性案例有 degenerative 和 tortuosity，
+陽性也分別有 5 和 10 份出現，尚無依據將這些詞作為判定例外。
+
+重現 45,530 列完整句型和 31,927 列單一候選。後者排除醫師同文後 31,850 列，
+其中 A-P、帶位置 Consolidation 與明確 Pleural Effusion 共現 1,821 列
+（1,693 種正規化全文）。這是文字線索頻次，無獨立答案。維持人工覆核。
+
+醫師討論題：同為 Borderline Cardiomegaly，若報告未另述心臟大小，
+Cardiomegaly 應標 1、0 或保留覆核？請先盲判配對案例，再確認陰性是否為
+有意保留的例外、需要影像或其他資訊，或需另存修訂。原標註與預測保留。
