@@ -54,7 +54,7 @@ def flags(found, raw, arm):
     return result
 
 
-def run(routing, impact, semantic, ablation, previous, folder, location):
+def replay_focal(routing, impact, semantic, ablation, previous, folder, location, observe_case=None):
     rows = {a: [] for a in ARMS}
     counts = {a: Counter() for a in ARMS}
     coverage, gains, remaining = Counter(), Counter(), Counter()
@@ -62,6 +62,7 @@ def run(routing, impact, semantic, ablation, previous, folder, location):
     def observe(text, raw, base, errors):
         found = cues(text)
         coverage.update(found)
+        observer = observe_case(text, raw, base | flags(found, raw, "combined"), errors) if observe_case else None
         for arm in ARMS:
             rows[arm].append((base | flags(found, raw, arm), errors))
 
@@ -69,6 +70,8 @@ def run(routing, impact, semantic, ablation, previous, folder, location):
             for arm in ARMS:
                 added = flags(found, altered, arm)
                 caught = old or bool(added)
+                if observer and arm == "combined":
+                    observer(key, kind, altered, caught)
                 counts[arm][("caught_" if caught else "missed_") + kind] += 1
                 if arm == "combined" and not old:
                     if added:
@@ -85,6 +88,11 @@ def run(routing, impact, semantic, ablation, previous, folder, location):
         raise ValueError("LOCATION_DRIFT")
     summary = dict(location_hash=hash_file(source), coverage=coverage, stages=stages,
                    injections=counts, gained=gains, remaining=remaining)
+    return summary
+
+
+def run(routing, impact, semantic, ablation, previous, folder, location):
+    summary = replay_focal(routing, impact, semantic, ablation, previous, folder, location)
     out = Path(mkdtemp(prefix="focal-review-", dir=impact.parent))/"summary.json"
     out.write_text(json.dumps(summary, indent=2) + "\n")
     return out

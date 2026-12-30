@@ -832,3 +832,18 @@ focal-review-*/summary.json。僅新增送審理由，保留既有預測。direc
 Atelectasis 2。combined 多送審一份原本全對的案例，連帶攔截該份的 Mass、
 Atelectasis、Consolidation、Infiltration 各一次翻轉。剩餘 4 次皆 Infiltration。
 句型與評估來自同批開發資料，624 次翻轉僅來自 39 份，不能推估獨立效能。
+
+### P1.24.41 Infiltration 複數與拼字變體（離線）
+
+執行 `.venv/bin/python cxr_infiltration_review.py ROUTING IMPACT SEMANTIC ABLATION STRESS EVIDENCE LOCATION FOCAL`。
+前七個目錄同 P1.24.40，最後指定 focal-review-*。重算比對後輸出
+infiltration-review-*/summary.json。plural 僅正規化 Infiltration、lung、field
+後的 (s) 與空白，spelling 另測完整詞 bialteral。限位置子句完整匹配、
+明確肯定且模型 Infiltration 為 0 時追加覆核，保留原文及預測。
+
+原始 100 份各策略均送審 51 份，未審 FP/FN 各 0。39 份逐欄翻轉中，561 次 FP
+均送審，63 次 FN 從漏 4 次降至 1 次，再降至 0 次。新增攔截均為同欄。
+開發集 314,387 列扣除 693 列醫師同文後，plural 命中 78 列（77 種正規化全文），
+spelling 再命中 10 列（10 種）。按報告以 plural 優先歸組。這是句型頻次，
+缺少全量預測與獨立答案，無法估計新增送審量或正確率。拼字變體維持探索性。
+規則依同批漏判調整，624 次全送審包含其他欄位及整份送審效果，不能推論泛化能力。
