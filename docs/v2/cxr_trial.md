@@ -863,3 +863,24 @@ Docker 權限不足，未推論。授權本機原容器停止後執行
 `bash run_cxr_backtest.sh work/cxr-real-gmsmrqbv/review-sample-28ml98di`。
 維持隔離容器設定，先保存 binary-*/predictions.json，再產生 summary.json。
 無參數仍執行舊醫師回測。未動正式 worker 或 holdout。
+
+### P1.24.43 開發集全量最低送審成本
+
+執行 `.venv/bin/python review_floor.py work/cxr-real-gmsmrqbv/review-sample-28ml98di`。
+沿用凍結策略，逐列計算模型無關的必要送審條件。核對計畫、程式、切分雜湊與
+兩組抽樣下限。review-floor-0wjglhjc/summary.json 僅含彙總及來源雜湊。
+開發集含重複文本，每列計一次。314,387 列至少送審 130,446（41.49%），
+其中 21,034 列命中多項細分條件。其餘 183,941 列須待模型判斷。
+
+| 理由 | 命中 | 僅此條件 |
+|---|---:|---:|
+| uncertain | 79,986 | 61,062 |
+| scope | 37,233 | 25,240 |
+| candidate:angle-v1 | 16,864 | 11,061 |
+| history | 15,338 | 10,702 |
+| semantic | 2,722 | 1,347 |
+| candidate:nipple-v1 | 193 | 0 |
+
+fresh 重現 148/400，prior_review 重現 100/100。拆分 language_or_candidate 後，
+fresh 多條件重疊從 3 增至 22，總送審不變。僅此條件指模型無關的理由，
+無法直接推算移除後的實際節省量。隔離推論仍需 Docker 權限與原容器停止。
