@@ -738,3 +738,19 @@ work 下的 scope-impact-* 產出 impact.xlsx 和 summary.json，限院內使用
 抽查表含原文，限院內另存。各線索排除醫師同文後依正規化摘要取最多五份，
 同列可有多個線索。51 份抽查涵蓋直接明詞及保留情境等對照，無獨立答案，
 不能用來估計整體準確率。需由醫師釐清側別、程度、明詞及無異常判定界線。
+
+### P1.24.36 逐項移除送審理由（開發集）
+
+執行 `.venv/bin/python cxr_review_ablation.py ROUTING IMPACT SEMANTIC`，依序指定
+同一切分下的 scope-routing、scope-impact、semantic-review 產物目錄。
+重播凍結的 100 份，核對前兩階段摘要，輸出 review-ablation-*/summary.json。
+每次從完整策略移除一個已命中的理由，保留其他理由（含 model_conflict）。
+overlap 是同時有其他理由的份數，unique_exact、unique_wrong 是僅靠該理由
+送審且 16 欄全對、有差異的份數。without 的 FP、FN 按未送審欄位統計。
+各項效果不可直接相加。
+
+原流程、加入部位、再加入語意分別送審 76、80、82 份，未審 FP/FN 分別
+3/1、2/1、0/0。14 個理由中，單獨移除 candidate:normal-v1 可少送審
+39 份全對案例，仍送審 43 份。移除 priority:C、apical_review、lung_review
+各漏掉一份有差異的報告。原始 FP 10、FN 7 不變。此為同批探索結果，
+不能據此自動放行或推定獨立效能。

@@ -149,7 +149,7 @@ def contrasts(answers, flags):
     return results
 
 
-def run(impact, routing):
+def replay(impact, routing):
     root = impact.parent
     if routing.parent.resolve() != root.resolve():
         raise ValueError("SPLIT_MISMATCH")
@@ -164,6 +164,12 @@ def run(impact, routing):
     if any(policies["combined"][k] != replayed["policies"]["combined"][k]
            for k in ("review", "remaining", "wrong_reports", "FP", "FN")):
         raise ValueError("BASELINE_DRIFT")
+    return answers, records, sources, replayed, flags, policies
+
+
+def run(impact, routing):
+    root = impact.parent
+    answers, records, sources, replayed, flags, policies = replay(impact, routing)
     routes = frozen_rows(routing, "routing.parquet", json.loads((routing/"summary.json").read_text()))
     stats, sample = inventory(root, {normalized_hash(r["report"]) for _,r in answers}, routes)
     spec = json.loads((root/"split.json").read_text())
