@@ -772,3 +772,25 @@ pipeline、部位或語意覆核理由。醫師答案只用於核對及計分。
 僅攔截 Cardiomegaly 的 11 次 FN，漏掉 522 次 FP、52 次 FN。
 這只衡量指定擾動下的規則覆蓋，無法估計實際錯誤率。維持人工覆核，
 待另批盲測後評估是否調整。
+
+### P1.24.38 15 項病徵證據與送審成本（離線）
+
+執行 `.venv/bin/python cxr_evidence_review.py ROUTING IMPACT SEMANTIC ABLATION STRESS`，
+前四個參數同 P1.24.37，最後指定 normal-stress-*。重播並比對 43 份送審基準及
+逐欄注入結果，輸出 evidence-review-*/summary.json。只從 Report 取證，略過辨識到的
+History、Indication、Comparison。沿用 cxr_trial 詞表和子句解析，與模型分開判定，
+與原規則共用詞表。ABSENT 僅表示無詞表命中，UNCERTAIN 包含無法解析的語境。
+MIXED 或明確正負與預測不符時送審。另測兩種更嚴格的陽性佐證要求。
+
+| 策略 | 100 份送審 | 注入攔截 / 624 | 新增同欄攔截 | 僅靠其他欄新增送審 | 漏 FP / FN |
+|---|---:|---:|---:|---:|---:|
+| baseline | 43 | 50 | 0 | 0 | 522 / 52 |
+| conflict | 43 | 61 | 11 | 0 | 514 / 49 |
+| missing_term（加查陽性且 ABSENT） | 50 | 580 | 525 | 5 | 0 / 44 |
+| require_support（加查陽性缺 POSITIVE） | 95 | 596 | 525 | 21 | 0 / 28 |
+
+各策略未送審 FP/FN 均 0，額外送審皆全對。嚴格要求明確陽性比 missing_term 多送
+45 份，新增攔截全由其他欄觸發。注入含 561 次 FP、63 次 FN，比例由原始標籤
+分布決定。missing_term 仍漏 44 次 FN，不可用總攔截率估計真實效能。
+Infiltration、Consolidation 各有 62、28 份語境未解析，後續優先檢查。
+僅限開發集比較，維持正式流程及預測不變。
